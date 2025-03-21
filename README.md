@@ -1,93 +1,60 @@
-# ZPRP_25L
+# ZPRP_25L - Design Proposal
+<i>Alekander Nowak, Marta Piraszewska, Albert Torzewski</i>
 
+### Temat projektu:
+<b>Zreprodukowanie eksperymentów head2toe</b>
 
+Celem projektu jest reprodukcja wyników eksperymentalnych z artykułu Head2Toe: Utilizing Intermediate Representations for Better Transfer Learning. 
 
-## Getting started
+Źródła autorów artykułu można znaleźć w ich repozytorium na githubie. 
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+W ramach projektu należy stworzyć kod reimplementujący eksperymenty w oparciu o bibliotekę pytorch, trzymając się dobrych praktyk programistycznych, a następnie spróbować zreprodukować wyniki z oryginalnego artykułu.
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+### Planowany zakres eksperymentów
+Zakres eksperymentów z założenia będzie się pokrywał z sekcją nr 4 oryginalnego artykułu pod tytułem “Evaluating Head2Toe”, gdzie dokładnie został opisany cały proces i zakres przeprowadzonych badań.
 
-## Add your files
+### Funkcjonalność
+Celem naszego projektu jest utworzenie implementacji metody transfer learningu przedstawionej w artykule Head2Toe i wykorzystanie jej do dotrenowania już gotowych architektur modeli. 
 
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/ee/gitlab-basics/add-file.html#add-a-file-using-the-command-line) or push an existing Git repository with the following command:
+Te nowe wersje modeli będą później testowane na podstawie zestawu benchmarków VTAB, a wyniki zostaną zapisane do osobnych plików.
 
-```
-cd existing_repo
-git remote add origin https://gitlab-stud.elka.pw.edu.pl/anowak1/zprp_25l.git
-git branch -M main
-git push -uf origin main
-```
+### Stack technologiczny
+Celem projektu jest odtworzenie badania ze wskazanego artykułu podmieniając bibliotekę tensorflow na pytorch.
 
-## Integrate with your tools
+Zgodnie z tym będziemy się wzorować plikiem requirements.txt z oryginalnego kodu źródłowego.
 
-- [ ] [Set up project integrations](https://gitlab-stud.elka.pw.edu.pl/anowak1/zprp_25l/-/settings/integrations)
+| Biblioteka    | Przeznaczenie |
+| -------- | ------- |
+| absl-py  | Kolekcja Pythonowych narzędzi do tworzenia aplikacji - w tym loggowanie oraz przeprowadzanie testów   |
+| numpy | Biblioteka do wielowymiarowych obliczeń macierzowych     |
+| ml-collections | Biblioteka z użytecznymi kontenerami do ML |
+| sklearn | Biblioteka do zadań ML |
+| pytorch | Główna biblioteka do zadań ML |
+| -e git+https://github.com/google-research/task_adaptation.git#egg=task_adaptation | Visual Task Adaptation Benchmark (VTAB) wykorzystany do eksperymentów i pomiarów w oryginalnym artykule naukowym. |
 
-## Collaborate with your team
+Poza tym:
+- Generowanie dokumentacji - Sphinx
+- Włączanie projektu - start.sh / stepu.py / make
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/ee/user/project/merge_requests/merge_when_pipeline_succeeds.html)
+### Harmonogram
 
-## Test and Deploy
+| Termin | Zadanie |
+| ------ | ------- |
+| 24.03.25 - 30.03.25 | Analiza artykułu naukowego + lektura artykułów naukowych związanych z tematem transfer learningu + konsultacje |
+| 31.03.25 - 6.04.25 | Analiza kodu z repo Head2Toe |
+| 7.04.25 - 13.04.25 | Analiza, transformacje oraz czyszczenie danych |
+| 14.04.25 - 20.04.25 | Tutaj trzeba coś pokazać - research na nasz dany temat + zparsowane dane? |
+| 21.04.25 - 27.04.25 | Replikacja kodu z artykułu Head2Toe |
+| 28.04.25 - 4.05.25 | Replikacja kodu z artykułu Head2Toe |
+| 5.05.25 - 11.05.25 | Replikacja kodu z artykułu Head2Toe |
+| 12.05.25 - 18.05.25 | Replikacja eksperymentów + opisanie wyników |
+| 19.05.25 - 25.05.25 | Podsumowanie projektu, napisanie dokumentacji. |
+| 26.05.25 - 1.06.25 | <i>czas zapasowy</i> |
 
-Use the built-in continuous integration in GitLab.
+### Bibliografia
+Artykuł Head2Toe + implementacja w kodzie:
+- https://arxiv.org/abs/2201.03529
+- https://github.com/google-research/head2toe/tree/main
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
-
-***
-
-# Editing this README
-
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
-
-## Suggestions for a good README
-
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
-
-## Name
-Choose a self-explaining name for your project.
-
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
-
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
-
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
-
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
-
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
-
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
-
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+"A comprehensive survey on transfer learning (2020)":
+- https://arxiv.org/abs/1911.02685
