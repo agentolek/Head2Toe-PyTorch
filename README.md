@@ -1,6 +1,15 @@
 # ZPRP_25L - Design Proposal
 <i>Alekander Nowak, Marta Piraszewska, Albert Torzewski</i>
 
+### Jak uruchomić środowisko?
+
+Projekt został stworzony za pomocą narzędzia `uv`. Aby uruchomić środowisko, przejdź do folderu zawierającego projekt, po czym wykonaj następujące komendy:
+
+- `uv venv`
+- `source .venv/bin/activate` - na Linuxie/WSL, na Windowsie `source .venv/bin/activate.bat`
+- `uv pip install -r pyproject.toml`
+
+
 ### Temat projektu:
 <b>Zreprodukowanie eksperymentów head2toe</b>
 
@@ -34,7 +43,10 @@ Zgodnie z tym będziemy się wzorować plikiem requirements.txt z oryginalnego k
 
 Poza tym:
 - Generowanie dokumentacji - Sphinx
-- Włączanie projektu - start.sh / stepu.py / make
+- Włączanie projektu - start.sh / setup.py / make
+- Tworzenie projektu - `uv`
+- Linter + fixer - `ruff`
+- Formatter - `black`
 
 ### Harmonogram
 
