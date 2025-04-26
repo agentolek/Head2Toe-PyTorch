@@ -1,11 +1,15 @@
 from torchvision.io import decode_image
 from torchvision.models import resnet50, ResNet50_Weights
+import torch
+import torchinfo
 
 img = decode_image("head2toe/models/assets/cat.jpg")
 
 weights = ResNet50_Weights.DEFAULT
 model = resnet50(weights=weights)
 model.eval()
+
+torch.save(model.state_dict())
 
 preprocess = weights.transforms()
 
