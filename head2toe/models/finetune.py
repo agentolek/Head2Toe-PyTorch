@@ -1,11 +1,13 @@
 import torch
 from torch import nn
+import torch.utils.data.dataloader
 import torchvision
 import torchinfo
 from ml_collections import ConfigDict
 from torchmetrics import Accuracy
 from tqdm.auto import tqdm
 
+my_device = "cuda" if torch.cuda.is_available() else "cpu"
 # a separate config dict for each dataset.
 # we're going to be doing ONE model for ONE backbone, only storing (???) multiple classifier heads.
 caltechconfig = ConfigDict(
@@ -53,7 +55,7 @@ modelconfig = ConfigDict(
     {
         "backbone": ConfigDict({"name": "resnet50", "frozen": True}),
         "model_name": "finetune",
-        "device": "cpu",
+        "device": my_device,
     }
 )
 
@@ -163,25 +165,55 @@ class Finetune(nn.Module):
     ) -> tuple[float, float]:
         # TODO: implement meeeeeeeeeeee (and complete above type hints)
         X, y = data
+        # TODO: These should be put to device as part of their transform during their dataset's creation
         X = X.to(self.device)
         y = y.to(self.device)
 
+        y_logits: torch.Tensor = self.forward(X)
+        y_preds = y_logits.argmax(dim=1)
+        loss = loss_fn(y_logits, y)
+        accuracy = accuracy_fn(y_preds, y)
+
         optimizer.zero_grad()
-
-        y_pred = self.model(X)
-        loss = loss_fn(y_pred, y)
-        accuracy = accuracy_fn(y_pred, y)
-
         loss.backward()
 
         optimizer.step()
 
         return (loss, accuracy)
 
+    def _eval_model(
+        self,
+        dataloader: torch.utils.data.DataLoader,
+        accuracy_fn,
+        loss_fn=torch.nn.CrossEntropyLoss(),
+    ) -> tuple[float, float]:
+        self.eval()
+        running_loss = 0
+        running_acc = 0
+
+        with torch.inference_mode():
+            for X, y in dataloader:
+                # TODO: These should be put to device as part of their transform during their dataset's creation
+                X = X.to(self.device)
+                y = y.to(self.device)
+
+                y_logits = self.forward(X)
+
+                loss = loss_fn(y_logits, y)
+                acc = accuracy_fn(y_logits.argmax(dim=1), y)
+
+                running_loss += loss * len(y)
+                running_acc += acc * len(y)
+
+        avg_loss = running_loss / len(dataloader.dataset)
+        avg_acc = running_acc / len(dataloader.dataset)
+        return (avg_loss, avg_acc)
+
     def finetune_optimize(
         self,
         support_dataloader: torch.utils.data.DataLoader,
         dataset_config: ConfigDict,
+        query_dataloader: torch.utils.data.DataLoader,
     ) -> None:
         """
         Method to tune model by retraining its linear classifier head.
@@ -210,56 +242,54 @@ class Finetune(nn.Module):
             self.device
         )
 
+        pbar = tqdm(total=learning_config.training_steps + 1)
         while step_count < learning_config.training_steps:
-            running_loss, running_acc = 0, 0
             for _, data in enumerate(support_dataloader):
-                self.model.train()
+                self.train()
                 loss, acc = self._train_step(
                     data=data,
                     optimizer=optimizer,
                     accuracy_fn=accuracy_fn,
                     scheduler=scheduler,
                 )
-                running_loss += loss
-                running_acc += acc
+
                 step_count += 1
+                pbar.update(1)
+
                 if step_count % learning_config.log_freq == 0:
-                    avg_loss = running_loss / step_count
-                    avg_acc = running_acc / step_count
-                    print(
-                        f"Steps taken: {step_count} Avg loss: {avg_loss:.2f} Avg acc: {avg_acc:.2f}"
+                    loss, acc = self._eval_model(
+                        query_dataloader,
+                        accuracy_fn,
                     )
-                    running_loss, running_acc = 0, 0
+                    print(
+                        f"Steps taken: {step_count} Avg loss: {loss:.2f} Avg acc: {acc:.2f}"
+                    )
 
                 if step_count >= learning_config.training_steps:
                     break
             if scheduler:
                 scheduler.step()
-
-
-"""
-Add:
-generate names for backbones
-save backbones to some sort of dict maybe?
-
-Fun facts: 
-"""
+        pbar.close()
 
 
 def get_test_data(path):
     weights = torchvision.models.ResNet50_Weights.DEFAULT
 
-    train_data = torchvision.datasets.Flowers102(
+    data = torchvision.datasets.Flowers102(
         root=path, download=True, transform=weights.transforms()
     )
+    train_data, test_data = torch.utils.data.random_split(data, [0.8, 0.2])
     # test_data = torchvision.datasets.Flowers102(
     #     root=path, download=True, train=False, transform=weights.transforms()
     # )
     train_dataloader = torch.utils.data.DataLoader(
-        train_data, batch_size=128, shuffle=True
+        train_data, batch_size=32, shuffle=True
     )
-    # test_dataloader = torch.utils.data.DataLoader(test_data, batch_size=50)
-    return train_dataloader, None
+    test_dataloader = torch.utils.data.DataLoader(
+        test_data, batch_size=50, shuffle=True
+    )
+    print(len(train_data), len(test_data))
+    return train_dataloader, test_dataloader
 
 
 if __name__ == "__main__":
@@ -268,5 +298,7 @@ if __name__ == "__main__":
         "/home/agentolek/ZPRP/zprp_25l/datasets/"
     )
     model.finetune_optimize(
-        dataset_config=caltechconfig, support_dataloader=train_dataloader
+        dataset_config=caltechconfig,
+        support_dataloader=train_dataloader,
+        query_dataloader=test_dataloader,
     )
