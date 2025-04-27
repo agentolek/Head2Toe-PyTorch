@@ -2,6 +2,7 @@ from torchvision.io import decode_image
 from torchvision.models import resnet50, ResNet50_Weights, vit_b_16, ViT_B_16_Weights
 import torch
 import torchinfo
+import torchvision
 
 
 def display_params_fancy(model, input_size):
