@@ -103,7 +103,7 @@ class Finetune(nn.Module):
             model = torchvision.models.resnet50(weights=weights).to(self.device)
         elif name == "vitB16":
             weights = torchvision.models.ViT_B_16_Weights.DEFAULT
-            model = torchvision.models.resnet50(weights=weights).to(self.device)
+            model = torchvision.models.vit_b_16(weights=weights).to(self.device)
         else:
             # TODO: this should be implemented in create_config or some such
             raise NotImplementedError(f"Backbone name: {name} is not recognized!")
@@ -112,7 +112,6 @@ class Finetune(nn.Module):
             for param in model.parameters():
                 param.requires_grad = False
 
-        # display_params_fancy(model, self._backbone_config.input_size)
         self.preprocess = weights.transforms()
         self.model: nn.Module = model
 
@@ -163,7 +162,7 @@ class Finetune(nn.Module):
         loss_fn=torch.nn.CrossEntropyLoss(),
         scheduler: torch.optim.lr_scheduler.CosineAnnealingLR | None = None,
     ) -> tuple[float, float]:
-        # TODO: implement meeeeeeeeeeee (and complete above type hints)
+        # TODO: (and complete above type hints)
         X, y = data
         # TODO: These should be put to device as part of their transform during their dataset's creation
         X = X.to(self.device)
@@ -181,15 +180,19 @@ class Finetune(nn.Module):
 
         return (loss, accuracy)
 
-    def _eval_model(
+    def eval_model(
         self,
         dataloader: torch.utils.data.DataLoader,
-        accuracy_fn,
+        accuracy_fn=None,
         loss_fn=torch.nn.CrossEntropyLoss(),
     ) -> tuple[float, float]:
         self.eval()
         running_loss = 0
         running_acc = 0
+        if not accuracy_fn:
+            accuracy_fn = Accuracy(
+                "multiclass", num_classes=len(dataloader.dataset.classes)
+            ).to(self.device)
 
         with torch.inference_mode():
             for X, y in dataloader:
@@ -244,6 +247,7 @@ class Finetune(nn.Module):
 
         pbar = tqdm(total=learning_config.training_steps + 1)
         while step_count < learning_config.training_steps:
+            running_loss, running_acc = 0, 0
             for _, data in enumerate(support_dataloader):
                 self.train()
                 loss, acc = self._train_step(
@@ -252,23 +256,23 @@ class Finetune(nn.Module):
                     accuracy_fn=accuracy_fn,
                     scheduler=scheduler,
                 )
+                running_loss += loss * len(data[0])
+                running_acc += acc * len(data[0])
 
                 step_count += 1
                 pbar.update(1)
-
-                if step_count % learning_config.log_freq == 0:
-                    loss, acc = self._eval_model(
-                        query_dataloader,
-                        accuracy_fn,
-                    )
-                    print(
-                        f"Steps taken: {step_count} Avg loss: {loss:.2f} Avg acc: {acc:.2f}"
-                    )
 
                 if step_count >= learning_config.training_steps:
                     break
             if scheduler:
                 scheduler.step()
+
+            avg_loss = running_loss / len(support_dataloader.dataset)
+            avg_acc = running_acc / len(support_dataloader.dataset)
+            print(
+                f"Steps taken: {step_count} Avg loss: {avg_loss:.2f} Avg acc: {avg_acc:.2f}"
+            )
+
         pbar.close()
 
 
@@ -302,3 +306,4 @@ if __name__ == "__main__":
         support_dataloader=train_dataloader,
         query_dataloader=test_dataloader,
     )
+    model.eval_model(test_dataloader)
