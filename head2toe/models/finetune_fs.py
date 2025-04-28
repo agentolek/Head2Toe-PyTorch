@@ -1,9 +1,11 @@
-import head2toe.models.finetune as finetune_models
+import finetune as finetune_models
 
 import copy
 import torch
 from sklearn import ensemble as skens
 from sklearn import feature_selection as skfs
+
+my_device = "cuda" if torch.cuda.is_available() else "cpu"
 
 
 class FinetuneFS(finetune_models.Finetune):
@@ -145,3 +147,20 @@ class FinetuneFS(finetune_models.Finetune):
                             ] = mean_score.numpy()
                 return_dict[f'pickle_sfi_{backbone_name}'] = sfi.numpy()
         return return_dict
+
+
+def run_finetune_fs():
+    model = FinetuneFS(finetune_models.modelconfig)
+    train_dataloader, test_dataloader = finetune_models.get_test_data(
+        "/home/marta_piraszewska/sem_4/zprp/zprp_25l/datasets/"
+    )
+    model.finetune_optimize(
+        dataset_config=finetune_models.caltechconfig,
+        support_dataloader=train_dataloader,
+        query_dataloader=test_dataloader,
+    )
+    model.eval_model(test_dataloader)
+
+
+if __name__ == "__main__":
+    run_finetune_fs()
