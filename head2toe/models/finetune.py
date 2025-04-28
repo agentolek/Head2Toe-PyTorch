@@ -1,13 +1,10 @@
 import torch
 from torch import nn
-import torch.utils.data.dataloader
 import torchvision
 import torchinfo
 from ml_collections import ConfigDict
 from torchmetrics import Accuracy
 from tqdm.auto import tqdm
-from configs_eval.datasets.flowers102 import FLOWERS102CONFIG
-from configs_eval.models.resnet_linear import RESNET50LINEARCONFIG
 
 
 # we're going to be doing ONE model for ONE backbone, only storing (???) multiple classifier heads.
@@ -225,16 +222,3 @@ class Finetune(nn.Module):
             )
 
         pbar.close()
-
-
-if __name__ == "__main__":
-    model = Finetune(RESNET50LINEARCONFIG)
-    train_dataloader, test_dataloader = get_test_data(
-        "/home/agentolek/ZPRP/zprp_25l/datasets/"
-    )
-    model.finetune_optimize(
-        dataset_config=FLOWERS102CONFIG,
-        support_dataloader=train_dataloader,
-        query_dataloader=test_dataloader,
-    )
-    model.eval_model(test_dataloader)
