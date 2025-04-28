@@ -6,58 +6,11 @@ import torchinfo
 from ml_collections import ConfigDict
 from torchmetrics import Accuracy
 from tqdm.auto import tqdm
+from configs_eval.datasets.flowers102 import FLOWERS102CONFIG
+from configs_eval.models.resnet_linear import RESNET50LINEARCONFIG
 
-my_device = "cuda" if torch.cuda.is_available() else "cpu"
-# a separate config dict for each dataset.
+
 # we're going to be doing ONE model for ONE backbone, only storing (???) multiple classifier heads.
-caltechconfig = ConfigDict(
-    {
-        "dataset": "data.caltech101",
-        "input_size": 240,
-        "output_size": 102,
-        "learning_params": ConfigDict(
-            {
-                "resnet50": ConfigDict(
-                    {
-                        # TODO: some of these are backbone-independent and should be moved over
-                        "optimizer": "adam",  # adadelta, adadelta_adaptive, sgd
-                        "learning_rate": 0.1,
-                        "grad_clip_value": -1.0,  # Applied if positive.
-                        "l1_regularizer": 0.0,
-                        "l2_regularizer": 0.0,
-                        "group_lrp_regularizer_coef": 0.0,
-                        "group_lrp_regularizer_r": 2.0,
-                        "group_lrp_regularizer_p": 1.0,
-                        "group_lrp_is_embedding": False,
-                        "training_steps": 500,
-                        "data_fraction": 1.0,
-                        "cached_eval": True,
-                        "use_cosine_decay": True,
-                        "train_batch_size": 128,
-                        "eval_batch_size": 50,
-                        "finetune_backbones": False,
-                        "finetune_lr_multiplier": 1.0,
-                        "finetune_steps_multiplier": 1.0,
-                        # ('', 'unit_vector', 'per_feature')
-                        "feature_normalization": "unit_vector",
-                        # nohidden, random_100, random_1000, trainable_100, trainable_1000
-                        "output_head_type": "nohidden",
-                        "output_head_zeroinit": False,
-                        "log_freq": 50,
-                    }
-                )
-            }
-        ),
-    }
-)
-
-modelconfig = ConfigDict(
-    {
-        "backbone": ConfigDict({"name": "resnet50", "frozen": True}),
-        "model_name": "finetune",
-        "device": my_device,
-    }
-)
 
 
 def display_params_fancy(model, input_size):
@@ -160,7 +113,6 @@ class Finetune(nn.Module):
         optimizer: torch.optim.Optimizer,
         accuracy_fn,
         loss_fn=torch.nn.CrossEntropyLoss(),
-        scheduler: torch.optim.lr_scheduler.CosineAnnealingLR | None = None,
     ) -> tuple[float, float]:
         # TODO: (and complete above type hints)
         X, y = data
@@ -254,7 +206,6 @@ class Finetune(nn.Module):
                     data=data,
                     optimizer=optimizer,
                     accuracy_fn=accuracy_fn,
-                    scheduler=scheduler,
                 )
                 running_loss += loss * len(data[0])
                 running_acc += acc * len(data[0])
@@ -276,33 +227,13 @@ class Finetune(nn.Module):
         pbar.close()
 
 
-def get_test_data(path):
-    weights = torchvision.models.ResNet50_Weights.DEFAULT
-
-    data = torchvision.datasets.Flowers102(
-        root=path, download=True, transform=weights.transforms()
-    )
-    train_data, test_data = torch.utils.data.random_split(data, [0.8, 0.2])
-    # test_data = torchvision.datasets.Flowers102(
-    #     root=path, download=True, train=False, transform=weights.transforms()
-    # )
-    train_dataloader = torch.utils.data.DataLoader(
-        train_data, batch_size=32, shuffle=True
-    )
-    test_dataloader = torch.utils.data.DataLoader(
-        test_data, batch_size=50, shuffle=True
-    )
-    print(len(train_data), len(test_data))
-    return train_dataloader, test_dataloader
-
-
 if __name__ == "__main__":
-    model = Finetune(modelconfig)
+    model = Finetune(RESNET50LINEARCONFIG)
     train_dataloader, test_dataloader = get_test_data(
         "/home/agentolek/ZPRP/zprp_25l/datasets/"
     )
     model.finetune_optimize(
-        dataset_config=caltechconfig,
+        dataset_config=FLOWERS102CONFIG,
         support_dataloader=train_dataloader,
         query_dataloader=test_dataloader,
     )
