@@ -24,7 +24,7 @@ class VTABDataset(Dataset):
         self.transform = T.Compose([
             T.Resize((image_size, image_size)),
             T.ToTensor(),
-            T.Normalize((0.5,), (0.5,))  # Scale to [-1, 1]
+            T.Normalize((0.5,), (0.5,))
         ])
 
     def __len__(self):
@@ -122,7 +122,7 @@ def create_vtab_dataset_balanced(name, image_size, batch_size, split, data_fract
 
 if __name__ == '__main__':
     train_loader, val_loader = create_vtab_dataset_balanced(
-        name='CIFAR',
+        name='SVHN',
         image_size=224,
         batch_size=32,
         split=[0.8, 0.2]
@@ -135,7 +135,7 @@ if __name__ == '__main__':
     print(f"Labels batch shape: {labels.shape}")
 
     # Check pixel range
-    print(f"Image min: {images.min().item()}, max: {images.max().item()}")  # Should be ~ -1 to 1
+    print(f"Image min: {images.min().item()}, max: {images.max().item()}")
 
     # Check unique labels
     print(f"Unique labels: {labels.unique()}")
