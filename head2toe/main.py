@@ -1,34 +1,37 @@
 from configs_eval.datasets.flowers102 import FLOWERS102CONFIG
 from configs_eval.models.resnet_linear import RESNET50LINEARCONFIG
 from models.finetune import Finetune
-import torchvision
-import torch
+from pipelines.input_pipeline import input_pipeline
 
 
-def get_test_data(path):
-    weights = torchvision.models.ResNet50_Weights.DEFAULT
+# def get_test_data(path):
+#     weights = torchvision.models.ResNet50_Weights.DEFAULT
 
-    data = torchvision.datasets.Flowers102(
-        root=path, download=True, transform=weights.transforms()
-    )
-    train_data, test_data = torch.utils.data.random_split(data, [0.8, 0.2])
-    # test_data = torchvision.datasets.Flowers102(
-    #     root=path, download=True, train=False, transform=weights.transforms()
-    # )
-    train_dataloader = torch.utils.data.DataLoader(
-        train_data, batch_size=32, shuffle=True
-    )
-    test_dataloader = torch.utils.data.DataLoader(
-        test_data, batch_size=50, shuffle=True
-    )
-    print(len(train_data), len(test_data))
-    return train_dataloader, test_dataloader
+#     data = torchvision.datasets.Flowers102(
+#         root=path, download=True, transform=weights.transforms()
+#     )
+#     train_data, test_data = torch.utils.data.random_split(data, [0.8, 0.2])
+#     # test_data = torchvision.datasets.Flowers102(
+#     #     root=path, download=True, train=False, transform=weights.transforms()
+#     # )
+#     train_dataloader = torch.utils.data.DataLoader(
+#         train_data, batch_size=32, shuffle=True
+#     )
+#     test_dataloader = torch.utils.data.DataLoader(
+#         test_data, batch_size=50, shuffle=True
+#     )
+#     print(len(train_data), len(test_data))
+#     return train_dataloader, test_dataloader
 
 
 if __name__ == "__main__":
     model = Finetune(RESNET50LINEARCONFIG)
-    train_dataloader, test_dataloader = get_test_data(
-        "/home/agentolek/ZPRP/zprp_25l/datasets/"
+    # train_dataloader, test_dataloader = get_test_data(
+    #     "/home/agentolek/ZPRP/zprp_25l/datasets/"
+    # )
+    train_dataloader, test_dataloader = input_pipeline(
+        data_config=FLOWERS102CONFIG,
+        transform=model.preprocess,
     )
     model.finetune_optimize(
         dataset_config=FLOWERS102CONFIG,

@@ -64,6 +64,7 @@ class Finetune(nn.Module):
 
         self.preprocess = weights.transforms()
         self.model: nn.Module = model
+        self.backbone_name = name
 
     def _get_learning_config(self, dataset_config: ConfigDict) -> ConfigDict:
         """
