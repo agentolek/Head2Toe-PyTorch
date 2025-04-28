@@ -19,13 +19,9 @@ class VTABDataset(Dataset):
     """
     Dataset wrapper that applies resizing and normalization
     """
-    def __init__(self, dataset, image_size):
+    def __init__(self, dataset, image_size, transform):
         self.dataset = dataset
-        self.transform = T.Compose([
-            T.Resize((image_size, image_size)),
-            T.ToTensor(),
-            T.Normalize((0.5,), (0.5,))
-        ])
+        self.transform = transform
 
     def __len__(self):
         return len(self.dataset)
@@ -68,19 +64,19 @@ def split_set(dataset, split_ratio):
     return random_split(dataset, [train_len, val_len])
 
 
-def create_vtab_dataset(name, image_size, batch_size, split, download=True):
+def create_vtab_dataset(name, transform, image_size, train_batch, test_batch, split, download=True):
     """
     Create standard VTAB DataLoaders (not balanced).
     """
     raw_dataset, num_classes = fetch_set(name, download=download)
-    wrapped_dataset = VTABDataset(raw_dataset, image_size=image_size)
+    wrapped_dataset = VTABDataset(raw_dataset, image_size, transform)
 
     train_set, val_set = split_set(wrapped_dataset, split)
 
-    train_loader = DataLoader(train_set, batch_size=batch_size, shuffle=True, num_workers=4)
-    val_loader = DataLoader(val_set, batch_size=batch_size, shuffle=False, num_workers=4)
+    train_loader = DataLoader(train_set, batch_size=train_batch, shuffle=True, num_workers=4)
+    test_loader = DataLoader(val_set, batch_size=test_batch, shuffle=False, num_workers=4)
 
-    return train_loader, val_loader
+    return train_loader, test_loader
 
 
 def create_vtab_dataset_balanced(name, image_size, batch_size, split, data_fraction=1.0, download=True):
@@ -117,6 +113,16 @@ def create_vtab_dataset_balanced(name, image_size, batch_size, split, data_fract
     val_loader = DataLoader(val_set, batch_size=batch_size, shuffle=False, num_workers=4)
 
     return train_loader, val_loader
+
+
+def input_pipeline(data_config, transform):
+    train_loader, test_loader =  create_vtab_dataset(data_config.dataset,
+                                                     transform, data_config.input_size,
+                                                     data_config.learning_params.train_batch_size,
+                                                     data_config.learning_params.eval_batch_size,
+                                                     split=[0.8, 0.2],
+                                                     download=True)
+    return train_loader, test_loader
 
 
 
