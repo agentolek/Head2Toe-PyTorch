@@ -116,6 +116,10 @@ class Finetune(nn.Module):
                 ).requires_grad_(),
             )
 
+        if dataset_config.output_head_zeroinit:
+            # not sure if this makes sense, but this is how the og authors did it
+            torch.nn.init.zeros_(head[0].weights)
+
         if self._backbone_config.name == "resnet50":
             self.model.fc = head
         elif self._backbone_config.name == "vitB16":

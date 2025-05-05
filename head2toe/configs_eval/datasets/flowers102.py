@@ -5,7 +5,10 @@ FLOWERS102CONFIG = ConfigDict(
         "dataset": "Flowers",
         "input_size": 240,
         "output_size": 102,
-        "output_head_type": "nohidden",  # valid values: nohidden, frozen_XXX, trainable_XXX, where XXX is the size of the hidden layer
+        # valid values: nohidden, frozen_XXX, trainable_XXX, where XXX is the size of the hidden layer
+        "output_head_type": "nohidden",
+        # the way this works in the og code - if true, first layer in output head
+        # is initialized with zeros (???)
         "output_head_zeroinit": False,
         "learning_params": ConfigDict(
             {
