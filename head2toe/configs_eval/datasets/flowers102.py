@@ -15,8 +15,8 @@ FLOWERS102CONFIG = ConfigDict(
                         "optimizer": "adam",  # adadelta, adadelta_adaptive, sgd
                         "learning_rate": 0.1,
                         "grad_clip_value": -1.0,  # Applied if positive.
-                        # "l1_regularizer": 0.0,
-                        # "l2_regularizer": 0.0,
+                        "l1_regularizer": 0.00001,
+                        "l2_regularizer": 0.00001,
                         # "group_lrp_regularizer_coef": 0.0,
                         # "group_lrp_regularizer_r": 2.0,
                         # "group_lrp_regularizer_p": 1.0,

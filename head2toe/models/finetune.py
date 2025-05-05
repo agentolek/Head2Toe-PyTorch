@@ -5,6 +5,8 @@ import torchinfo
 from ml_collections import ConfigDict
 from torchmetrics import Accuracy
 from tqdm.auto import tqdm
+import functools
+from typing import Callable
 
 
 # we're going to be doing ONE model for ONE backbone, only storing (???) multiple classifier heads.
@@ -105,11 +107,24 @@ class Finetune(nn.Module):
             )
         return optimizer
 
+    def _calc_regularization(self, l1_lambda: float, l2_lambda: float) -> float:
+        """
+        Calculates both l1 and l2 regularization for all trainable parameters.
+        """
+        l1_norm: float = 0
+        l2_norm: float = 0
+        for param in self.model.parameters():
+            if param.requires_grad:
+                l1_norm += torch.sum(param.abs())
+                l2_norm += torch.sum(param.abs() ** 2)
+        return l1_lambda * l1_norm + l2_lambda * l2_norm
+
     def _train_step(
         self,
         data: tuple[torch.Tensor],
         optimizer: torch.optim.Optimizer,
-        accuracy_fn,
+        accuracy_fn: Callable,
+        regularization_fn: Callable,
         loss_fn=torch.nn.CrossEntropyLoss(),
     ) -> tuple[float, float]:
         # TODO: (and complete above type hints)
@@ -120,7 +135,7 @@ class Finetune(nn.Module):
 
         y_logits: torch.Tensor = self.forward(X)
         y_preds = y_logits.argmax(dim=1)
-        loss = loss_fn(y_logits, y)
+        loss = loss_fn(y_logits, y) + regularization_fn()
         accuracy = accuracy_fn(y_preds, y)
 
         optimizer.zero_grad()
@@ -194,6 +209,11 @@ class Finetune(nn.Module):
         accuracy_fn = Accuracy("multiclass", num_classes=dataset_config.output_size).to(
             self.device
         )
+        regularization_fn = functools.partial(
+            self._calc_regularization,
+            l1_lambda=learning_config.l1_regularizer,
+            l2_lambda=learning_config.l2_regularizer,
+        )
 
         pbar = tqdm(total=learning_config.training_steps + 1)
         while step_count < learning_config.training_steps:
@@ -204,6 +224,7 @@ class Finetune(nn.Module):
                     data=data,
                     optimizer=optimizer,
                     accuracy_fn=accuracy_fn,
+                    regularization_fn=regularization_fn,
                 )
                 running_loss += loss * len(data[0])
                 running_acc += acc * len(data[0])
