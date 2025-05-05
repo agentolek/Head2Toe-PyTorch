@@ -5,6 +5,8 @@ FLOWERS102CONFIG = ConfigDict(
         "dataset": "Flowers",
         "input_size": 240,
         "output_size": 102,
+        "output_head_type": "nohidden",  # valid values: nohidden, frozen_XXX, trainable_XXX, where XXX is the size of the hidden layer
+        "output_head_zeroinit": False,
         "learning_params": ConfigDict(
             {
                 "train_batch_size": 32,
@@ -28,10 +30,7 @@ FLOWERS102CONFIG = ConfigDict(
                         # "finetune_lr_multiplier": 1.0,
                         # "finetune_steps_multiplier": 1.0,
                         # ('', 'unit_vector', 'per_feature')
-                        # "feature_normalization": "unit_vector",
-                        # nohidden, random_100, random_1000, trainable_100, trainable_1000
-                        # "output_head_type": "nohidden",
-                        # "output_head_zeroinit": False,
+                        # "feature_normalization": "unit_vector", -> might not be necessary?
                         "log_freq": 50,
                     }
                 ),

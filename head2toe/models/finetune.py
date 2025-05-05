@@ -1,15 +1,15 @@
 import torch
 from torch import nn
 import torchvision
-import torchinfo
 from ml_collections import ConfigDict
 from torchmetrics import Accuracy
 from tqdm.auto import tqdm
 import functools
 from typing import Callable
-
+import torchinfo
 
 # we're going to be doing ONE model for ONE backbone, only storing (???) multiple classifier heads.
+VALID_OUTPUT_HEAD_TYPES = {"nohidden", "frozen", "trainable"}
 
 
 def display_params_fancy(model, input_size):
@@ -77,21 +77,51 @@ class Finetune(nn.Module):
     def _setup_head(self, dataset_config: ConfigDict) -> None:
         """
         Changes the model's head inplace in order to suit the dataset being processed.
+        Also takes into consideration the output_head_type/output_head_zeroinit args.
 
         TODO: maybe add storing heads to this method?
+        TODO: this will throw out random errors if given a string with no hidden size when it's needed
         """
+        extra_layer_info = dataset_config.output_head_type.split("_")
+        if extra_layer_info[0] not in VALID_OUTPUT_HEAD_TYPES:
+            raise NotImplementedError(
+                f"Output head type {extra_layer_info[0]} is not allowed!"
+            )
+
+        if self.backbone_name == "resnet50":
+            in_feature_size = 2048
+        elif self.backbone_name == "vitB16":
+            in_feature_size = 768
+
+        if extra_layer_info[0] == "nohidden":
+            head = nn.Sequential(
+                nn.Linear(
+                    in_features=in_feature_size,
+                    out_features=dataset_config.output_size,
+                    device=self.device,
+                )
+            ).requires_grad_()
+        else:  # if frozen/trainable
+            head = nn.Sequential(
+                nn.Linear(
+                    in_features=in_feature_size,
+                    out_features=int(extra_layer_info[1]),
+                    device=self.device,
+                ).requires_grad_(extra_layer_info[0] == "trainable"),
+                nn.ReLU(),
+                nn.Linear(
+                    in_features=int(extra_layer_info[1]),
+                    out_features=dataset_config.output_size,
+                    device=self.device,
+                ).requires_grad_(),
+            )
+
         if self._backbone_config.name == "resnet50":
-            self.model.fc = nn.Linear(
-                in_features=2048,
-                out_features=dataset_config.output_size,
-                device=self.device,
-            ).requires_grad_()
+            self.model.fc = head
         elif self._backbone_config.name == "vitB16":
-            self.model.heads = nn.Linear(
-                in_features=768,
-                out_features=dataset_config.output_size,
-                device=self.device,
-            ).requires_grad_()
+            self.model.heads = head
+
+        display_params_fancy(self.model, input_size=dataset_config.input_size)
 
     def _setup_optimizer(self, learning_config: ConfigDict) -> torch.optim.Optimizer:
         learning_rate = learning_config.learning_rate
