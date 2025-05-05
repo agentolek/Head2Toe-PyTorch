@@ -74,6 +74,43 @@ class Finetune(nn.Module):
         """
         return dataset_config.learning_params.get(self._backbone_config.name)
 
+    def _create_head_layers(
+        self,
+        layer_type: str,
+        in_feature_size: int,
+        output_size: int,
+        hidden_layer_size: int = None,
+        *args,
+        **kwargs,
+    ) -> nn.Sequential:
+        """
+        Based on the information given as well as the model's backbone,
+        creates a custom linear classifier which fits the given parameters.
+        """
+        if layer_type == "nohidden":
+            head = nn.Sequential(
+                nn.Linear(
+                    in_features=in_feature_size,
+                    out_features=output_size,
+                    device=self.device,
+                )
+            ).requires_grad_()
+        else:  # if frozen/trainable
+            head = nn.Sequential(
+                nn.Linear(
+                    in_features=in_feature_size,
+                    out_features=int(hidden_layer_size),
+                    device=self.device,
+                ).requires_grad_(layer_type == "trainable"),
+                nn.ReLU(),
+                nn.Linear(
+                    in_features=int(hidden_layer_size),
+                    out_features=output_size,
+                    device=self.device,
+                ).requires_grad_(),
+            )
+        return head
+
     def _setup_head(self, dataset_config: ConfigDict) -> None:
         """
         Changes the model's head inplace in order to suit the dataset being processed.
@@ -93,28 +130,14 @@ class Finetune(nn.Module):
         elif self.backbone_name == "vitB16":
             in_feature_size = 768
 
-        if extra_layer_info[0] == "nohidden":
-            head = nn.Sequential(
-                nn.Linear(
-                    in_features=in_feature_size,
-                    out_features=dataset_config.output_size,
-                    device=self.device,
-                )
-            ).requires_grad_()
-        else:  # if frozen/trainable
-            head = nn.Sequential(
-                nn.Linear(
-                    in_features=in_feature_size,
-                    out_features=int(extra_layer_info[1]),
-                    device=self.device,
-                ).requires_grad_(extra_layer_info[0] == "trainable"),
-                nn.ReLU(),
-                nn.Linear(
-                    in_features=int(extra_layer_info[1]),
-                    out_features=dataset_config.output_size,
-                    device=self.device,
-                ).requires_grad_(),
-            )
+        head = self._create_head_layers(
+            layer_type=extra_layer_info[0],
+            in_feature_size=in_feature_size,
+            output_size=dataset_config.output_size,
+            hidden_layer_size=(
+                extra_layer_info[1] if len(extra_layer_info) >= 2 else None
+            ),
+        )
 
         if dataset_config.output_head_zeroinit:
             # not sure if this makes sense, but this is how the og authors did it
@@ -124,8 +147,6 @@ class Finetune(nn.Module):
             self.model.fc = head
         elif self._backbone_config.name == "vitB16":
             self.model.heads = head
-
-        display_params_fancy(self.model, input_size=dataset_config.input_size)
 
     def _setup_optimizer(self, learning_config: ConfigDict) -> torch.optim.Optimizer:
         learning_rate = learning_config.learning_rate

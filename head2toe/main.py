@@ -1,6 +1,7 @@
 from configs_eval.datasets.flowers102 import FLOWERS102CONFIG
 from configs_eval.models.resnet_linear import RESNET50LINEARCONFIG
 from models.finetune import Finetune
+from models.finetune_fs import FinetuneFS
 from pipelines.input_pipeline import input_pipeline
 
 
@@ -25,7 +26,8 @@ from pipelines.input_pipeline import input_pipeline
 
 
 if __name__ == "__main__":
-    model = Finetune(RESNET50LINEARCONFIG)
+    # just change this to "Finetune" in order to run the base model
+    model = FinetuneFS(RESNET50LINEARCONFIG)
     # train_dataloader, test_dataloader = get_test_data(
     #     "/home/agentolek/ZPRP/zprp_25l/datasets/"
     # )
