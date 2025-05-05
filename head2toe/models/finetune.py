@@ -171,7 +171,7 @@ class Finetune(nn.Module):
         for param in self.model.parameters():
             if param.requires_grad:
                 l1_norm += torch.sum(param.abs())
-                l2_norm += torch.sum(param.abs() ** 2)
+                l2_norm += torch.sqrt(torch.sum(param.abs() ** 2))
         return l1_lambda * l1_norm + l2_lambda * l2_norm
 
     def _train_step(

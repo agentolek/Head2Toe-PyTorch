@@ -170,7 +170,10 @@ class FinetuneFS(Finetune):
         *args,
         **kwargs,
     ):
-        print("Using create head from derived class!")
+        """
+        Creates a custom head which takes its inputs from selected parameters from
+        all over the model, using the Feature Selection method.
+        """
         return super()._create_head_layers(
             layer_type, in_feature_size, output_size, hidden_layer_size, *args, **kwargs
         )
