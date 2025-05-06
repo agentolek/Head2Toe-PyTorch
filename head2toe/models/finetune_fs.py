@@ -8,6 +8,18 @@ class FinetuneFS(Finetune):
     def _create_head_all_weights(self):
         pass
 
+    def _train_feature_selection(self):
+        pass
+
+    def _compute_relveance_scores(self):
+        pass
+
+    def _select_fraction(self):
+        pass
+
+    def _create_head_on_features(self):
+        pass
+
     def _create_head_layers(
         self,
         layer_type: str,
