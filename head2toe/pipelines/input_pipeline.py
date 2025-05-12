@@ -2,25 +2,26 @@ import torch
 from torch.utils.data import Dataset, DataLoader, random_split
 import torchvision.datasets as datasets
 
-# 6/7 simple tasks missing Sun397 dataset
+# 7/7 simple tasks
 vtab_simple_tasks = {
     "CIFAR": "CIFAR100",
     "SVHN": "SVHN",
     "Caltech": "Caltech101",
     "DTD": "DTD",
     "Flowers": "Flowers102",
-    "Pets": "OxfordIIITPet"
+    "Pets": "OxfordIIITPet",
+    "Sun397": "Sun397"
 }
 
 # 0/4 specialized tasks
 vtab_specialized_tasks = {
     "Resisc45": "",
-    "EuroSAT": "",
+    "EuroSAT": "EuroSAT",
     "Patch Camelyon": "",
     "Diabetic Retinopathy": ""
 }
 
-# 0/8 structured tasks
+# 1/8 structured tasks
 vtab_structured_tasks = {
     "Clevr counting": "",
     "Clevr depth": "",
@@ -29,7 +30,7 @@ vtab_structured_tasks = {
     "SmallNORB azimuth prediction": "",
     "SmallNORB elevation prediction": "",
     "DMLab": "",
-    "KITTI": ""
+    "KITTI": "Kitti"
 }
 
 
