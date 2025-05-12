@@ -2,14 +2,34 @@ import torch
 from torch.utils.data import Dataset, DataLoader, random_split
 import torchvision.datasets as datasets
 
-
-VTAB_SIMPLE_NAME_MAP = {
+# 6/7 simple tasks missing Sun397 dataset
+vtab_simple_tasks = {
     "CIFAR": "CIFAR100",
     "SVHN": "SVHN",
     "Caltech": "Caltech101",
     "DTD": "DTD",
     "Flowers": "Flowers102",
-    "Pets": "OxfordIIITPet",
+    "Pets": "OxfordIIITPet"
+}
+
+# 0/4 specialized tasks
+vtab_specialized_tasks = {
+    "Resisc45": "",
+    "EuroSAT": "",
+    "Patch Camelyon": "",
+    "Diabetic Retinopathy": ""
+}
+
+# 0/8 structured tasks
+vtab_structured_tasks = {
+    "Clevr counting": "",
+    "Clevr depth": "",
+    "dSprites location prediction": "",
+    "dSprites orientation prediction": "",
+    "SmallNORB azimuth prediction": "",
+    "SmallNORB elevation prediction": "",
+    "DMLab": "",
+    "KITTI": ""
 }
 
 
@@ -36,16 +56,11 @@ def fetch_set(name, root="./data", download=True):
     Fetch dataset by simple name.
     Returns (torchvision dataset, num_classes)
     """
-    assert name in VTAB_SIMPLE_NAME_MAP, f"Unknown dataset {name}"
-    dataset_name = VTAB_SIMPLE_NAME_MAP[name]
+    assert name in vtab_simple_tasks, f"Unknown dataset {name}"
+    dataset_name = vtab_simple_tasks[name]
 
-    transform = None
-
-    if dataset_name == "SVHN":
-        dataset = datasets.SVHN(root=root, download=download, transform=transform)
-    else:
-        dataset_class = getattr(datasets, dataset_name)
-        dataset = dataset_class(root=root, download=download, transform=transform)
+    dataset_class = getattr(datasets, dataset_name)
+    dataset = dataset_class(root=root, download=download)
 
     labels = [label for _, label in dataset]
     labels = torch.tensor(labels).numpy()
