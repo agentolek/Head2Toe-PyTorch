@@ -6,13 +6,10 @@ import torch
 from torchmetrics import Accuracy
 from tqdm.auto import tqdm
 import torch.nn as nn
-import torchvision
 from typing import List, Optional, Tuple, Union
 from torch import Tensor
 from torch.utils.data import DataLoader
-
-from configs_eval.datasets.flowers102 import FLOWERS102CONFIG
-from configs_eval.models.resnet_linear import RESNET50LINEARCONFIG
+import copy
 
 
 def get_fs_config():
@@ -30,14 +27,11 @@ def get_fs_config():
                 'keep_fraction': 0.1,
                 'keep_fraction_offset': 0,
                 'mean_interpolation_coef': 0.,
-                'group_lrp_regularizer_coef':  1e-4,
-                'group_lrp_regularizer_r': 2.,
-                'group_lrp_regularizer_p': 1.,
-                # 'learning_config_overwrite':
-                #     ConfigDict({
-                #         'group_lrp_regularizer_coef': 1e-4,
-                #         'finetune_backbones': False,
-                #     })
+                'learning_config_overwrite':
+                    ConfigDict({
+                        'group_lrp_regularizer_coef': 1e-4,
+                        'finetune_backbones': False,
+                    })
             }),
     })
     return fs_config
@@ -92,6 +86,46 @@ class FinetuneFS(Finetune):
             raise NotImplementedError(
                 f"Backbone {self.backbone_name} not supported!")
 
+    def forward(self, x: Tensor) -> Tensor:
+        if self._backbone_config.name == "resnet50":
+            x = self.model.conv1(x)
+            x = self.model.bn1(x)
+            x = self.model.relu(x)
+            x = self.model.maxpool(x)
+
+            x = self.model.layer1(x)
+            x = self.model.layer2(x)
+            x = self.model.layer3(x)
+            x = self.model.layer4(x)
+
+            x = self.model.avgpool(x)
+            x = torch.flatten(x, 1)
+
+            if hasattr(self, 'selected_indices'
+                       ) and self.selected_indices is not None:
+                x = x[:, self.selected_indices]
+            x = self.model.fc(x)
+
+        elif self._backbone_config.name == "vitB16":
+            x = self.model._process_input(x)
+            x = self.model.conv_proj(x)
+            x = x.flatten(2).transpose(1, 2)
+            cls_token = self.model.cls_token.expand(x.shape[0], -1, -1)
+            x = torch.cat((cls_token, x), dim=1)
+            x = x + self.model.encoder.pos_embedding
+            x = self.model.encoder.dropout(x)
+
+            x = self.model.encoder.layers(x)
+            x = self.model.encoder.ln(x)
+            x = x[:, 0]
+
+            if hasattr(self, 'selected_indices'
+                       ) and self.selected_indices is not None:
+                x = x[:, self.selected_indices]
+            x = self.model.heads(x)
+
+        return x
+
     def _create_head_all_weights(
         self,
         layer_type: str,
@@ -102,8 +136,34 @@ class FinetuneFS(Finetune):
         head_all_weights = super()._create_head_layers(
             layer_type, in_feature_size, output_size, hidden_layer_size
         )
-        self.model.head = head_all_weights
+        if self._backbone_config.name == "resnet50":
+            self.model.fc = head_all_weights
+        elif self._backbone_config.name == "vitB16":
+            self.model.heads = head_all_weights
         self.model.to(self.device)
+
+    def regularization_fn(self, learning_config) -> Tensor:
+        l1_l2 = self._calc_regularization(learning_config.l1_regularizer,
+                                          learning_config.l2_regularizer)
+        if hasattr(self.model, "fc"):
+            modules = self.model.fc.modules()
+        elif hasattr(self.model, "heads"):
+            modules = self.model.heads.modules()
+        else:
+            raise ValueError(
+                "Model does not have a supported head (fc or heads)")
+
+        head_weights = None
+        for module in modules:
+            if isinstance(module, nn.Linear):
+                head_weights = module.weight
+                break
+        if head_weights is None:
+            raise ValueError(
+                "No Linear layer with weights found in model head."
+                )
+        lrp_penalty = self.group_lrp(head_weights)
+        return l1_l2 + lrp_penalty
 
     def _train_feature_selection(self) -> None:
         name = self.backbone_name
@@ -119,27 +179,18 @@ class FinetuneFS(Finetune):
         accuracy_fn = Accuracy("multiclass",
                                num_classes=self.dataset_config.output_size)
 
+        group_sizes = (self.embedding_sizes
+                       if learning_config.group_lrp_is_embedding else None)
         self.group_lrp = GroupLRP(
-            coef=self.fs_config.group_lrp_regularizer_coef,
-            r=self.fs_config.group_lrp_regularizer_r,
-            p=self.fs_config.group_lrp_regularizer_p,
-            group_sizes=self.embedding_sizes
+            coef=learning_config.group_lrp_regularizer_coef,
+            r=learning_config.group_lrp_regularizer_r,
+            p=learning_config.group_lrp_regularizer_p,
+            group_sizes=group_sizes
         )
 
-        def regularization_fn() -> Tensor:
-            l1_l2 = self._calc_regularization(learning_config.l1_regularizer,
-                                              learning_config.l2_regularizer)
-            head_weights = None
-            for module in self.model.head.modules():
-                if isinstance(module, nn.Linear):
-                    head_weights = module.weight
-                    break
-            if head_weights is None:
-                raise ValueError(
-                    "No Linear layer with weights found in model head."
-                    )
-            lrp_penalty = self.group_lrp(head_weights)
-            return l1_l2 + lrp_penalty
+        self.model.to(
+            self.device
+        )
 
         step_count = 0
         pbar = tqdm(total=learning_config.training_steps + 1)
@@ -151,7 +202,8 @@ class FinetuneFS(Finetune):
                     data=data,
                     optimizer=optimizer,
                     accuracy_fn=accuracy_fn,
-                    regularization_fn=regularization_fn,
+                    regularization_fn=lambda: self.regularization_fn(
+                        learning_config),
                 )
                 running_loss += loss * len(data[0])
                 running_acc += acc * len(data[0])
@@ -196,19 +248,19 @@ class FinetuneFS(Finetune):
             output_embeddings.append(torch.concat(embedding_i, axis=0))
         return output_embeddings, labels
 
-    def _compute_relevance_scores(self, learning_config: ConfigDict) -> Tensor:
+    def _compute_relevance_scores(self, fs_config: ConfigDict) -> Tensor:
         embeddings, labels = self._embed_dataset(self.support_dataloader)
-        embeddings = torch.cat(embeddings, dim=-1)
-        if learning_config.type == "random":
-            all_scores = torch.randn(embeddings.shape[1])
+        concat_embeddings = torch.cat(embeddings, dim=-1)
+        if fs_config.type == "random":
+            all_scores = torch.randn(concat_embeddings.shape[1])
 
-        elif learning_config.type.startswith("variance"):
-            all_scores = torch.std(embeddings, dim=0)
+        elif fs_config.type.startswith("variance"):
+            all_scores = torch.std(concat_embeddings, dim=0)
 
-        elif learning_config.type.startswith("sklearn"):
-            embeddings_np = embeddings.cpu().numpy()
+        elif fs_config.type.startswith("sklearn"):
+            embeddings_np = concat_embeddings.cpu().numpy()
             labels_np = labels.cpu().numpy()
-            f_name = "_".join(learning_config.type.strip().split("_")[1:])
+            f_name = "_".join(fs_config.type.strip().split("_")[1:])
             if f_name == "trees":
                 clf = skens.ExtraTreesClassifier(n_estimators=50)
                 clf.fit(embeddings_np, labels_np)
@@ -218,8 +270,50 @@ class FinetuneFS(Finetune):
                 selector = skfs.SelectPercentile(score_fn)
                 selector.fit(embeddings_np, labels_np)
                 all_scores = torch.tensor(selector.scores_)
+        elif fs_config.type.startswith("connectivity"):
+            new_config = copy.deepcopy(fs_config)
+            new_config.feature_selection.type = "none"
+            if new_config.feature_selection.is_overwrite:
+                fs_config = new_config.feature_selection
+                overwrite_dict = fs_config.learning_config_overwrite
+                for k, v in overwrite_dict.items():
+                    setattr(new_config, k, v)
+            output_head = self._optimize_finetune(
+                new_config, self.support_dataloader,
+                None, return_output_head=True
+            )
+            weights = output_head.layers[0].kernel
+
+            if fs_config.type == "connectivity_l1":
+                all_scores = torch.sum(torch.abs(weights), dim=1)
+            elif fs_config.type == "connectivity_l2layer":
+                if fs_config.group_lrp_is_embedding:
+                    new_scores = []
+                    for group in torch.split(weights, self.embedding_sizes,
+                                             dim=0):
+                        score = torch.linalg.norm(group, ord=2, dim=1)
+                        group_norm = torch.linalg.norm(
+                            torch.reshape(group, [-1]), ord=2
+                        )
+                        new_scores.append(torch.ones_like(score) * group_norm)
+                    all_scores = torch.cat(new_scores, 0)
+                else:
+                    all_scores = torch.linalg.norm(weights, ord=2, dim=1)
+                    new_scores = [
+                        torch.ones_like(score) * torch.mean(score)
+                        for score in torch.split(all_scores,
+                                                 self.embedding_sizes)
+                    ]
+                    all_scores = torch.cat(new_scores, 0)
+            elif fs_config.type == "connectivity_l2":
+                all_scores = torch.sum(weights**2, dim=1)
+            elif fs_config.type == "connectivity_linf":
+                all_scores, _ = torch.max(torch.abs(weights), dim=1)
+            else:
+                raise ValueError(f"config_fs.type: {fs_config.type} not valid")
+            del output_head, weights
         else:
-            raise ValueError(f"Unknown FS type: {learning_config.type}")
+            raise ValueError(f"Unknown FS type: {fs_config.type}")
         return all_scores
 
     def _select_fraction(
@@ -303,6 +397,7 @@ class FinetuneFS(Finetune):
             self.fs_config.keep_fraction_offset,
             mean_interpolation_coef=self.fs_config.mean_interpolation_coef
         )
+        self.selected_indices = selected_indices
 
         # create and return new head which takes inputs from selected features
         head = self._create_head_on_features(
@@ -321,32 +416,3 @@ class FinetuneFS(Finetune):
         self.query_dataloader = query_dataloader
 
         self._setup_head(dataset_config)
-
-
-def get_test_data(path: str) -> Tuple[DataLoader, DataLoader]:
-    weights = torchvision.models.ResNet50_Weights.DEFAULT
-
-    data = torchvision.datasets.Flowers102(
-        root=path, download=True, transform=weights.transforms()
-    )
-    train_data, test_data = torch.utils.data.random_split(data, [0.8, 0.2])
-    train_dataloader = torch.utils.data.DataLoader(
-        train_data, batch_size=32, shuffle=True
-    )
-    test_dataloader = torch.utils.data.DataLoader(
-        test_data, batch_size=50, shuffle=True
-    )
-    return train_dataloader, test_dataloader
-
-
-if __name__ == "__main__":
-    model = Finetune(RESNET50LINEARCONFIG)
-    train_dataloader, test_dataloader = get_test_data(
-        "/home/marta_piraszewska/sem_4/zprp/zprp_25l/datasets/"
-    )
-    model.finetune_optimize(
-        dataset_config=FLOWERS102CONFIG,
-        support_dataloader=train_dataloader,
-        query_dataloader=test_dataloader,
-    )
-    # model.eval_model(test_dataloader)
