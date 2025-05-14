@@ -7,6 +7,10 @@ from torchmetrics import Accuracy
 from tqdm.auto import tqdm
 import torch.nn as nn
 import torchvision
+from typing import List, Optional, Tuple, Union
+from torch import Tensor
+from torch.utils.data import DataLoader
+
 from configs_eval.datasets.flowers102 import FLOWERS102CONFIG
 from configs_eval.models.resnet_linear import RESNET50LINEARCONFIG
 
@@ -40,14 +44,20 @@ def get_fs_config():
 
 
 class GroupLRP(nn.Module):
-    def __init__(self, coef=0.0, r=2, p=1, group_sizes=None):
+    def __init__(
+        self,
+        coef: float = 0.0,
+        r: Union[float, str] = 2,
+        p: Union[float, str] = 1,
+        group_sizes: Optional[List[int]] = None,
+    ) -> None:
         super().__init__()
         self.coef = float(coef)
         self.r = float(r) if r != 'inf' else float('inf')
         self.p = float(p) if p != 'inf' else float('inf')
         self.group_sizes = group_sizes
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: Tensor) -> Tensor:
         if self.coef == 0.0:
             return torch.tensor(0.0, dtype=x.dtype, device=x.device)
         axis = 1
@@ -68,13 +78,12 @@ class GroupLRP(nn.Module):
 
 
 class FinetuneFS(Finetune):
-    def __init__(self, config, *args, **kwargs):
+    def __init__(self, config: ConfigDict, *args, **kwargs) -> None:
         super().__init__(config, *args, **kwargs)
-        self.embedding_sizes = self._get_embedding_sizes()
-        self.fs_config = config.feature_selection
+        self.embedding_sizes: List[int] = self._get_embedding_sizes()
+        self.fs_config: ConfigDict = config.feature_selection
 
-    def _get_embedding_sizes(self):
-        # TODO change it later
+    def _get_embedding_sizes(self) -> List[int]:
         if self.backbone_name == "resnet50":
             return [2048]
         elif self.backbone_name == "vitB16":
@@ -83,15 +92,20 @@ class FinetuneFS(Finetune):
             raise NotImplementedError(
                 f"Backbone {self.backbone_name} not supported!")
 
-    def _create_head_all_weights(self, layer_type, in_feature_size,
-                                 output_size, hidden_layer_size):
-        head_all_weights = self.model_head = super()._create_head_layers(
-            layer_type, in_feature_size, output_size, hidden_layer_size)
+    def _create_head_all_weights(
+        self,
+        layer_type: str,
+        in_feature_size: int,
+        output_size: int,
+        hidden_layer_size: Optional[int],
+    ):
+        head_all_weights = super()._create_head_layers(
+            layer_type, in_feature_size, output_size, hidden_layer_size
+        )
         self.model.head = head_all_weights
         self.model.to(self.device)
 
     def _train_feature_selection(self) -> None:
-        # ZMIENIC TO POTEM !!!!!!!!!
         name = self.backbone_name
         learning_config = getattr(self.dataset_config.learning_params, name)
         optimizer = self._setup_optimizer(learning_config)
@@ -112,7 +126,7 @@ class FinetuneFS(Finetune):
             group_sizes=self.embedding_sizes
         )
 
-        def regularization_fn():
+        def regularization_fn() -> Tensor:
             l1_l2 = self._calc_regularization(learning_config.l1_regularizer,
                                               learning_config.l2_regularizer)
             head_weights = None
@@ -159,16 +173,18 @@ class FinetuneFS(Finetune):
 
         pbar.close()
 
-    def _embed_batch(self, x, is_training=False):
+    def _embed_batch(
+            self, x: Tensor, is_training: bool = False) -> List[Tensor]:
         output_backbone = self.model(x)
         if isinstance(output_backbone, list):
             return output_backbone
         else:
             return [output_backbone]
 
-    def _embed_dataset(self, dataset):
-        batch_embedding_lists = []
-        labels = []
+    def _embed_dataset(
+            self, dataset: DataLoader) -> Tuple[List[Tensor], Tensor]:
+        batch_embedding_lists: List[List[Tensor]] = []
+        labels: List[Tensor] = []
         for x, y in dataset:
             labels.append(y)
             batch_embedding_lists.append(self._embed_batch(x))
@@ -180,7 +196,7 @@ class FinetuneFS(Finetune):
             output_embeddings.append(torch.concat(embedding_i, axis=0))
         return output_embeddings, labels
 
-    def _compute_relevance_scores(self, learning_config):
+    def _compute_relevance_scores(self, learning_config: ConfigDict) -> Tensor:
         embeddings, labels = self._embed_dataset(self.support_dataloader)
         embeddings = torch.cat(embeddings, dim=-1)
         if learning_config.type == "random":
@@ -204,22 +220,28 @@ class FinetuneFS(Finetune):
                 all_scores = torch.tensor(selector.scores_)
         else:
             raise ValueError(f"Unknown FS type: {learning_config.type}")
-
         return all_scores
 
-    def _select_fraction(self, scores, keep_fraction, keep_fraction_offset,
-                         mean_interpolation_coef=0):
+    def _select_fraction(
+        self,
+        scores: Tensor,
+        keep_fraction: float,
+        keep_fraction_offset: int,
+        mean_interpolation_coef: float = 0
+    ) -> Tensor:
         n_kept = keep_fraction_offset + int(
-            torch.numel(scores) * keep_fraction)
+            torch.numel(scores) * keep_fraction
+        )
         if mean_interpolation_coef > 0:
             scores, _ = self._interpolate_scores_towards_mean(
                 scores, mean_interpolation_coef
             )
         _, sorted_indices = torch.topk(scores, k=n_kept)
-        selected_indices = sorted_indices[keep_fraction_offset:]
-        return selected_indices
+        return sorted_indices[keep_fraction_offset:]
 
-    def _interpolate_scores_towards_mean(self, scores, coef):
+    def _interpolate_scores_towards_mean(
+            self, scores: Tensor, coef: float
+            ) -> Tuple[Tensor, List[Tensor]]:
         new_scores = []
         mean_scores = []
         for c_scores in torch.split(scores, self.embedding_sizes):
@@ -229,7 +251,7 @@ class FinetuneFS(Finetune):
             new_scores.append(c_scores)
         return torch.cat(new_scores, 0), mean_scores
 
-    def _broadcast_indices(self, kept_indices_all):
+    def _broadcast_indices(self, kept_indices_all: Tensor) -> List[Tensor]:
         start_index = 0
         selected_feature_indices = []
         for embedding_size in self.embedding_sizes:
@@ -247,15 +269,15 @@ class FinetuneFS(Finetune):
         return selected_feature_indices
 
     def _create_head_on_features(
-        self, selected_indices, layer_type,
-        output_size, hidden_layer_size,
-    ):
+        self,
+        selected_indices: Tensor,
+        layer_type: str,
+        output_size: int,
+        hidden_layer_size: Optional[int]
+    ) -> nn.Module:
         in_feature_size = len(selected_indices)
         return super()._create_head_layers(
-            layer_type=layer_type,
-            in_feature_size=in_feature_size,
-            output_size=output_size,
-            hidden_layer_size=hidden_layer_size,
+            layer_type, in_feature_size, output_size, hidden_layer_size
         )
 
     def _create_head_layers(
@@ -263,20 +285,12 @@ class FinetuneFS(Finetune):
         layer_type: str,
         in_feature_size: int,
         output_size: int,
-        hidden_layer_size: int = None,
+        hidden_layer_size: Optional[int] = None,
         *args,
-        **kwargs,
-    ):
-        """
-        Creates a custom head which takes its inputs from selected parameters
-        from all over the model, using the Feature Selection method.
-        """
-        # create a new head which uses all the layers
-        self._create_head_all_weights(
-            layer_type, in_feature_size, output_size, hidden_layer_size
-        )
-
-        # train model with LRP regularization
+        **kwargs
+    ) -> nn.Module:
+        self._create_head_all_weights(layer_type, in_feature_size, output_size,
+                                      hidden_layer_size)
         self._train_feature_selection()
 
         # compute relevance score for each feature
@@ -296,8 +310,12 @@ class FinetuneFS(Finetune):
         )
         return head
 
-    def finetune_optimize(self, support_dataloader, dataset_config,
-                          query_dataloader):
+    def finetune_optimize(
+        self,
+        support_dataloader: DataLoader,
+        dataset_config: ConfigDict,
+        query_dataloader: DataLoader
+    ) -> None:
         self.support_dataloader = support_dataloader
         self.dataset_config = dataset_config
         self.query_dataloader = query_dataloader
@@ -305,7 +323,7 @@ class FinetuneFS(Finetune):
         self._setup_head(dataset_config)
 
 
-def get_test_data(path):
+def get_test_data(path: str) -> Tuple[DataLoader, DataLoader]:
     weights = torchvision.models.ResNet50_Weights.DEFAULT
 
     data = torchvision.datasets.Flowers102(
@@ -331,4 +349,4 @@ if __name__ == "__main__":
         support_dataloader=train_dataloader,
         query_dataloader=test_dataloader,
     )
-    model.eval_model(test_dataloader)
+    # model.eval_model(test_dataloader)
