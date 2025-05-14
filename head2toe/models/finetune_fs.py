@@ -1,4 +1,4 @@
-from finetune import Finetune
+from models.finetune import Finetune
 from ml_collections import ConfigDict
 from sklearn import ensemble as skens
 from sklearn import feature_selection as skfs
@@ -13,27 +13,31 @@ import copy
 
 
 def get_fs_config():
-    fs_config = ConfigDict({
-        'feature_selection':
-            ConfigDict({
-                # Following types exist: 'connectivity_mask',
-                # 'connectivity_l1', 'random', 'none', 'variance' and
-                # 'sklearn_x' where x in
-                # [chi2, f_classif, mutual_info_classif, trees]
-                'type': 'random',
-                'fs_dataset': '',
-                'is_overwrite': False,
-                'average_over_k': 1,
-                'keep_fraction': 0.1,
-                'keep_fraction_offset': 0,
-                'mean_interpolation_coef': 0.,
-                'learning_config_overwrite':
-                    ConfigDict({
-                        'group_lrp_regularizer_coef': 1e-4,
-                        'finetune_backbones': False,
-                    })
-            }),
-    })
+    fs_config = ConfigDict(
+        {
+            "feature_selection": ConfigDict(
+                {
+                    # Following types exist: 'connectivity_mask',
+                    # 'connectivity_l1', 'random', 'none', 'variance' and
+                    # 'sklearn_x' where x in
+                    # [chi2, f_classif, mutual_info_classif, trees]
+                    "type": "random",
+                    "fs_dataset": "",
+                    "is_overwrite": False,
+                    "average_over_k": 1,
+                    "keep_fraction": 0.1,
+                    "keep_fraction_offset": 0,
+                    "mean_interpolation_coef": 0.0,
+                    "learning_config_overwrite": ConfigDict(
+                        {
+                            "group_lrp_regularizer_coef": 1e-4,
+                            "finetune_backbones": False,
+                        }
+                    ),
+                }
+            ),
+        }
+    )
     return fs_config
 
 
@@ -47,8 +51,8 @@ class GroupLRP(nn.Module):
     ) -> None:
         super().__init__()
         self.coef = float(coef)
-        self.r = float(r) if r != 'inf' else float('inf')
-        self.p = float(p) if p != 'inf' else float('inf')
+        self.r = float(r) if r != "inf" else float("inf")
+        self.p = float(p) if p != "inf" else float("inf")
         self.group_sizes = group_sizes
 
     def forward(self, x: Tensor) -> Tensor:
@@ -83,8 +87,7 @@ class FinetuneFS(Finetune):
         elif self.backbone_name == "vitB16":
             return [768]
         else:
-            raise NotImplementedError(
-                f"Backbone {self.backbone_name} not supported!")
+            raise NotImplementedError(f"Backbone {self.backbone_name} not supported!")
 
     def forward(self, x: Tensor) -> Tensor:
         if self._backbone_config.name == "resnet50":
@@ -101,8 +104,7 @@ class FinetuneFS(Finetune):
             x = self.model.avgpool(x)
             x = torch.flatten(x, 1)
 
-            if hasattr(self, 'selected_indices'
-                       ) and self.selected_indices is not None:
+            if hasattr(self, "selected_indices") and self.selected_indices is not None:
                 x = x[:, self.selected_indices]
             x = self.model.fc(x)
 
@@ -119,8 +121,7 @@ class FinetuneFS(Finetune):
             x = self.model.encoder.ln(x)
             x = x[:, 0]
 
-            if hasattr(self, 'selected_indices'
-                       ) and self.selected_indices is not None:
+            if hasattr(self, "selected_indices") and self.selected_indices is not None:
                 x = x[:, self.selected_indices]
             x = self.model.heads(x)
 
@@ -143,15 +144,15 @@ class FinetuneFS(Finetune):
         self.model.to(self.device)
 
     def regularization_fn(self, learning_config) -> Tensor:
-        l1_l2 = self._calc_regularization(learning_config.l1_regularizer,
-                                          learning_config.l2_regularizer)
+        l1_l2 = self._calc_regularization(
+            learning_config.l1_regularizer, learning_config.l2_regularizer
+        )
         if hasattr(self.model, "fc"):
             modules = self.model.fc.modules()
         elif hasattr(self.model, "heads"):
             modules = self.model.heads.modules()
         else:
-            raise ValueError(
-                "Model does not have a supported head (fc or heads)")
+            raise ValueError("Model does not have a supported head (fc or heads)")
 
         head_weights = None
         for module in modules:
@@ -159,9 +160,7 @@ class FinetuneFS(Finetune):
                 head_weights = module.weight
                 break
         if head_weights is None:
-            raise ValueError(
-                "No Linear layer with weights found in model head."
-                )
+            raise ValueError("No Linear layer with weights found in model head.")
         lrp_penalty = self.group_lrp(head_weights)
         return l1_l2 + lrp_penalty
 
@@ -172,25 +171,26 @@ class FinetuneFS(Finetune):
 
         if learning_config.use_cosine_decay:
             scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-                optimizer, T_max=learning_config.training_steps)
+                optimizer, T_max=learning_config.training_steps
+            )
         else:
             scheduler = None
 
-        accuracy_fn = Accuracy("multiclass",
-                               num_classes=self.dataset_config.output_size)
+        accuracy_fn = Accuracy(
+            "multiclass", num_classes=self.dataset_config.output_size
+        )
 
-        group_sizes = (self.embedding_sizes
-                       if learning_config.group_lrp_is_embedding else None)
+        group_sizes = (
+            self.embedding_sizes if learning_config.group_lrp_is_embedding else None
+        )
         self.group_lrp = GroupLRP(
             coef=learning_config.group_lrp_regularizer_coef,
             r=learning_config.group_lrp_regularizer_r,
             p=learning_config.group_lrp_regularizer_p,
-            group_sizes=group_sizes
+            group_sizes=group_sizes,
         )
 
-        self.model.to(
-            self.device
-        )
+        self.model.to(self.device)
 
         step_count = 0
         pbar = tqdm(total=learning_config.training_steps + 1)
@@ -202,8 +202,7 @@ class FinetuneFS(Finetune):
                     data=data,
                     optimizer=optimizer,
                     accuracy_fn=accuracy_fn,
-                    regularization_fn=lambda: self.regularization_fn(
-                        learning_config),
+                    regularization_fn=lambda: self.regularization_fn(learning_config),
                 )
                 running_loss += loss * len(data[0])
                 running_acc += acc * len(data[0])
@@ -225,16 +224,14 @@ class FinetuneFS(Finetune):
 
         pbar.close()
 
-    def _embed_batch(
-            self, x: Tensor, is_training: bool = False) -> List[Tensor]:
+    def _embed_batch(self, x: Tensor, is_training: bool = False) -> List[Tensor]:
         output_backbone = self.model(x)
         if isinstance(output_backbone, list):
             return output_backbone
         else:
             return [output_backbone]
 
-    def _embed_dataset(
-            self, dataset: DataLoader) -> Tuple[List[Tensor], Tensor]:
+    def _embed_dataset(self, dataset: DataLoader) -> Tuple[List[Tensor], Tensor]:
         batch_embedding_lists: List[List[Tensor]] = []
         labels: List[Tensor] = []
         for x, y in dataset:
@@ -279,8 +276,7 @@ class FinetuneFS(Finetune):
                 for k, v in overwrite_dict.items():
                     setattr(new_config, k, v)
             output_head = self._optimize_finetune(
-                new_config, self.support_dataloader,
-                None, return_output_head=True
+                new_config, self.support_dataloader, None, return_output_head=True
             )
             weights = output_head.layers[0].kernel
 
@@ -289,8 +285,7 @@ class FinetuneFS(Finetune):
             elif fs_config.type == "connectivity_l2layer":
                 if fs_config.group_lrp_is_embedding:
                     new_scores = []
-                    for group in torch.split(weights, self.embedding_sizes,
-                                             dim=0):
+                    for group in torch.split(weights, self.embedding_sizes, dim=0):
                         score = torch.linalg.norm(group, ord=2, dim=1)
                         group_norm = torch.linalg.norm(
                             torch.reshape(group, [-1]), ord=2
@@ -301,8 +296,7 @@ class FinetuneFS(Finetune):
                     all_scores = torch.linalg.norm(weights, ord=2, dim=1)
                     new_scores = [
                         torch.ones_like(score) * torch.mean(score)
-                        for score in torch.split(all_scores,
-                                                 self.embedding_sizes)
+                        for score in torch.split(all_scores, self.embedding_sizes)
                     ]
                     all_scores = torch.cat(new_scores, 0)
             elif fs_config.type == "connectivity_l2":
@@ -321,11 +315,9 @@ class FinetuneFS(Finetune):
         scores: Tensor,
         keep_fraction: float,
         keep_fraction_offset: int,
-        mean_interpolation_coef: float = 0
+        mean_interpolation_coef: float = 0,
     ) -> Tensor:
-        n_kept = keep_fraction_offset + int(
-            torch.numel(scores) * keep_fraction
-        )
+        n_kept = keep_fraction_offset + int(torch.numel(scores) * keep_fraction)
         if mean_interpolation_coef > 0:
             scores, _ = self._interpolate_scores_towards_mean(
                 scores, mean_interpolation_coef
@@ -334,8 +326,8 @@ class FinetuneFS(Finetune):
         return sorted_indices[keep_fraction_offset:]
 
     def _interpolate_scores_towards_mean(
-            self, scores: Tensor, coef: float
-            ) -> Tuple[Tensor, List[Tensor]]:
+        self, scores: Tensor, coef: float
+    ) -> Tuple[Tensor, List[Tensor]]:
         new_scores = []
         mean_scores = []
         for c_scores in torch.split(scores, self.embedding_sizes):
@@ -353,8 +345,7 @@ class FinetuneFS(Finetune):
             kept_indices = torch.masked_select(
                 kept_indices_all,
                 torch.logical_and(
-                    kept_indices_all >= start_index,
-                    kept_indices_all < end_index
+                    kept_indices_all >= start_index, kept_indices_all < end_index
                 ),
             )
             kept_indices -= start_index
@@ -367,7 +358,7 @@ class FinetuneFS(Finetune):
         selected_indices: Tensor,
         layer_type: str,
         output_size: int,
-        hidden_layer_size: Optional[int]
+        hidden_layer_size: Optional[int],
     ) -> nn.Module:
         in_feature_size = len(selected_indices)
         return super()._create_head_layers(
@@ -381,10 +372,11 @@ class FinetuneFS(Finetune):
         output_size: int,
         hidden_layer_size: Optional[int] = None,
         *args,
-        **kwargs
+        **kwargs,
     ) -> nn.Module:
-        self._create_head_all_weights(layer_type, in_feature_size, output_size,
-                                      hidden_layer_size)
+        self._create_head_all_weights(
+            layer_type, in_feature_size, output_size, hidden_layer_size
+        )
         self._train_feature_selection()
 
         # compute relevance score for each feature
@@ -395,24 +387,27 @@ class FinetuneFS(Finetune):
             relevance_scores,
             self.fs_config.keep_fraction,
             self.fs_config.keep_fraction_offset,
-            mean_interpolation_coef=self.fs_config.mean_interpolation_coef
+            mean_interpolation_coef=self.fs_config.mean_interpolation_coef,
         )
         self.selected_indices = selected_indices
 
         # create and return new head which takes inputs from selected features
         head = self._create_head_on_features(
-            selected_indices, layer_type, output_size, hidden_layer_size,
+            selected_indices,
+            layer_type,
+            output_size,
+            hidden_layer_size,
         )
         return head
 
-    def finetune_optimize(
-        self,
-        support_dataloader: DataLoader,
-        dataset_config: ConfigDict,
-        query_dataloader: DataLoader
-    ) -> None:
-        self.support_dataloader = support_dataloader
-        self.dataset_config = dataset_config
-        self.query_dataloader = query_dataloader
+    # def finetune_optimize(
+    #     self,
+    #     support_dataloader: DataLoader,
+    #     dataset_config: ConfigDict,
+    #     query_dataloader: DataLoader,
+    # ) -> None:
+    #     self.support_dataloader = support_dataloader
+    #     self.dataset_config = dataset_config
+    #     self.query_dataloader = query_dataloader
 
-        self._setup_head(dataset_config)
+    #     self._setup_head(dataset_config)

@@ -210,6 +210,7 @@ class Finetune(nn.Module):
         running_loss = 0
         running_acc = 0
         if not accuracy_fn:
+            # TODO: this should be changed to reflect size of final layer?
             accuracy_fn = Accuracy(
                 "multiclass", num_classes=len(dataloader.dataset.classes)
             ).to(self.device)
@@ -243,6 +244,12 @@ class Finetune(nn.Module):
 
         ATM, we assume that the Dataloader contains already prepared data!!!
         """
+
+        # TODO: please remove these 3 lines
+        self.support_dataloader = support_dataloader
+        self.dataset_config = dataset_config
+        self.query_dataloader = query_dataloader
+
         self._setup_head(dataset_config)
         learning_config = self._get_learning_config(dataset_config)
 
