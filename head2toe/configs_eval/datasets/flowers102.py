@@ -26,7 +26,7 @@ FLOWERS102CONFIG = ConfigDict(
                         "group_lrp_regularizer_r": 2.0,
                         "group_lrp_regularizer_p": 1.0,
                         "group_lrp_is_embedding": False,
-                        "training_steps": 100,
+                        "training_steps": 500,
                         # "data_fraction": 1.0,
                         # "cached_eval": True,
                         "use_cosine_decay": True,
