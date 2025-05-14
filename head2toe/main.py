@@ -31,7 +31,6 @@ if __name__ == "__main__":
     fs_config = get_fs_config()
     model_config.update(fs_config)
     model = FinetuneFS(model_config)
-    model = FinetuneFS(model_config)
     # train_dataloader, test_dataloader = get_test_data(
     #     "/home/agentolek/ZPRP/zprp_25l/datasets/"
     # )
