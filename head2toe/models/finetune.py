@@ -109,6 +109,7 @@ class Finetune(nn.Module):
                     device=self.device,
                 ).requires_grad_(),
             )
+        # TODO: might need a .to(device)
         return head
 
     def _setup_head(self, dataset_config: ConfigDict) -> None:
@@ -262,6 +263,8 @@ class Finetune(nn.Module):
             scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
                 optimizer, T_max=learning_config.learning_rate
             )
+        else:
+            scheduler = None
 
         self.model.to(
             self.device
@@ -280,8 +283,8 @@ class Finetune(nn.Module):
         pbar = tqdm(total=learning_config.training_steps + 1)
         while step_count < learning_config.training_steps:
             running_loss, running_acc = 0, 0
+            self.train()
             for _, data in enumerate(support_dataloader):
-                self.train()
                 loss, acc = self._train_step(
                     data=data,
                     optimizer=optimizer,

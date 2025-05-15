@@ -41,6 +41,9 @@ def get_fs_config():
     return fs_config
 
 
+# TODO: does this have to be a separate module? It was a module in og code cause that's how TF works,
+# unsure if we need to keep it that way
+# UPDATE - this definitely shouldn't be a separate class, let alone a module
 class GroupLRP(nn.Module):
     def __init__(
         self,
@@ -134,6 +137,7 @@ class FinetuneFS(Finetune):
         output_size: int,
         hidden_layer_size: Optional[int],
     ):
+        # TODO: atm, this does not create a head with all weights, it just creates a regular linear head
         head_all_weights = super()._create_head_layers(
             layer_type, in_feature_size, output_size, hidden_layer_size
         )
@@ -141,9 +145,8 @@ class FinetuneFS(Finetune):
             self.model.fc = head_all_weights
         elif self._backbone_config.name == "vitB16":
             self.model.heads = head_all_weights
-        self.model.to(self.device)
 
-    def regularization_fn(self, learning_config) -> Tensor:
+    def regularization_fn(self, learning_config, group_lrp) -> Tensor:
         l1_l2 = self._calc_regularization(
             learning_config.l1_regularizer, learning_config.l2_regularizer
         )
@@ -151,9 +154,8 @@ class FinetuneFS(Finetune):
             modules = self.model.fc.modules()
         elif hasattr(self.model, "heads"):
             modules = self.model.heads.modules()
-        else:
-            raise ValueError("Model does not have a supported head (fc or heads)")
 
+        # I'm assuming this works, but could probably be refactored to look prettier
         head_weights = None
         for module in modules:
             if isinstance(module, nn.Linear):
@@ -161,7 +163,7 @@ class FinetuneFS(Finetune):
                 break
         if head_weights is None:
             raise ValueError("No Linear layer with weights found in model head.")
-        lrp_penalty = self.group_lrp(head_weights)
+        lrp_penalty = group_lrp(head_weights)
         return l1_l2 + lrp_penalty
 
     def _train_feature_selection(self) -> None:
@@ -169,6 +171,7 @@ class FinetuneFS(Finetune):
         learning_config = getattr(self.dataset_config.learning_params, name)
         optimizer = self._setup_optimizer(learning_config)
 
+        # unsure if this is used during FS training, need to check with OG code
         if learning_config.use_cosine_decay:
             scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
                 optimizer, T_max=learning_config.training_steps
@@ -176,33 +179,39 @@ class FinetuneFS(Finetune):
         else:
             scheduler = None
 
+        # is this necessary - I think only loss matters for FS selection, but I could be mistaken
         accuracy_fn = Accuracy(
             "multiclass", num_classes=self.dataset_config.output_size
         )
 
+        # czy te embeddingi nam są do czegoś potrzebne?
         group_sizes = (
             self.embedding_sizes if learning_config.group_lrp_is_embedding else None
         )
-        self.group_lrp = GroupLRP(
+        group_lrp = GroupLRP(
             coef=learning_config.group_lrp_regularizer_coef,
             r=learning_config.group_lrp_regularizer_r,
             p=learning_config.group_lrp_regularizer_p,
             group_sizes=group_sizes,
         )
 
-        self.model.to(self.device)
+        self.model.to(
+            self.device
+        )  # This might not be necessary, but is here just in case
 
         step_count = 0
         pbar = tqdm(total=learning_config.training_steps + 1)
         while step_count < learning_config.training_steps:
             running_loss, running_acc = 0, 0
+            self.train()
             for _, data in enumerate(self.support_dataloader):
-                self.train()
                 loss, acc = self._train_step(
                     data=data,
                     optimizer=optimizer,
                     accuracy_fn=accuracy_fn,
-                    regularization_fn=lambda: self.regularization_fn(learning_config),
+                    regularization_fn=lambda: self.regularization_fn(
+                        learning_config, group_lrp
+                    ),
                 )
                 running_loss += loss * len(data[0])
                 running_acc += acc * len(data[0])
@@ -225,21 +234,25 @@ class FinetuneFS(Finetune):
         pbar.close()
 
     def _embed_batch(self, x: Tensor, is_training: bool = False) -> List[Tensor]:
+        # this returns model output, wrapped if necessary
         output_backbone = self.model(x)
         if isinstance(output_backbone, list):
             return output_backbone
         else:
             return [output_backbone]
 
-    def _embed_dataset(self, dataset: DataLoader) -> Tuple[List[Tensor], Tensor]:
-        batch_embedding_lists: List[List[Tensor]] = []
+    def _embed_dataset(self, dataloader: DataLoader) -> Tuple[List[Tensor], Tensor]:
+        # batch_embedding_lists = prediction vectors for all members of dataset
+        # TODO: so this should def be run with torch.inference_mode()
+        batch_embedding_lists: List[
+            List[Tensor]
+        ] = []  # shape [nr_batches, 1, batch_size, nr_classes], last batch will be misshaped
         labels: List[Tensor] = []
-        for x, y in dataset:
+        for x, y in dataloader:
             labels.append(y)
             batch_embedding_lists.append(self._embed_batch(x))
-
-        labels = torch.concat(labels, axis=0)
-        output_embeddings = []
+        labels: Tensor = torch.concat(labels, axis=0)  # shape [len(dataset)]
+        output_embeddings = []  # shape = [len(dataset), nr_classes]
         for i in range(len(batch_embedding_lists[0])):
             embedding_i = [batch[i] for batch in batch_embedding_lists]
             output_embeddings.append(torch.concat(embedding_i, axis=0))
@@ -249,7 +262,9 @@ class FinetuneFS(Finetune):
         embeddings, labels = self._embed_dataset(self.support_dataloader)
         concat_embeddings = torch.cat(embeddings, dim=-1)
         if fs_config.type == "random":
-            all_scores = torch.randn(concat_embeddings.shape[1])
+            all_scores = torch.randn(
+                concat_embeddings.shape[1]
+            )  # returns scores in the shape = [nr_classes] ???
 
         elif fs_config.type.startswith("variance"):
             all_scores = torch.std(concat_embeddings, dim=0)
@@ -323,12 +338,15 @@ class FinetuneFS(Finetune):
                 scores, mean_interpolation_coef
             )
         _, sorted_indices = torch.topk(scores, k=n_kept)
-        return sorted_indices[keep_fraction_offset:]
+        return sorted_indices[
+            keep_fraction_offset:
+        ]  # I'm assuming this should be slices, but not sure
 
     def _interpolate_scores_towards_mean(
         self, scores: Tensor, coef: float
     ) -> Tuple[Tensor, List[Tensor]]:
         new_scores = []
+        # TODO: remove mean_scores, maybe do transform inplace?
         mean_scores = []
         for c_scores in torch.split(scores, self.embedding_sizes):
             c_score_mean = torch.mean(c_scores)
@@ -374,15 +392,18 @@ class FinetuneFS(Finetune):
         *args,
         **kwargs,
     ) -> nn.Module:
+        # ATM, this DOES NOT create a head on all weights, creates a regular linear head
         self._create_head_all_weights(
             layer_type, in_feature_size, output_size, hidden_layer_size
         )
+
+        # this should be working ATM, but it is just training a regular head!!!
         self._train_feature_selection()
 
-        # compute relevance score for each feature
+        # compute relevance score for each feature, with current dict returns "random" in weird shape
         relevance_scores = self._compute_relevance_scores(self.fs_config)
 
-        # select a given fraction of the features with highest relevance scores
+        # select a given fraction of the features with highest relevance scores, might not work on 2D and up tensors of indices
         selected_indices = self._select_fraction(
             relevance_scores,
             self.fs_config.keep_fraction,
