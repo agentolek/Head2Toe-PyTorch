@@ -4,7 +4,6 @@ from ml_collections import ConfigDict
 from sklearn import ensemble as skens
 from sklearn import feature_selection as skfs
 import torch
-from torchmetrics import Accuracy
 from tqdm.auto import tqdm
 import torch.nn as nn
 from typing import List, Optional, Tuple, Union
@@ -46,6 +45,7 @@ def get_fs_config():
 # TODO: does this have to be a separate module? It was a module in og code cause that's how TF works,
 # unsure if we need to keep it that way
 # UPDATE - this definitely shouldn't be a separate class, let alone a module
+# TODO: no clue if this works atm, just gonna trust Marta's code
 class GroupLRP(nn.Module):
     def __init__(
         self,
@@ -72,6 +72,7 @@ class GroupLRP(nn.Module):
                     f"{size_along_axis} (got {sum(self.group_sizes)})"
                 )
             splits = torch.split(x, self.group_sizes, dim=axis)
+            # if the below two lines work, this whole shebang works
             group_norms = [g.reshape(-1).norm(p=self.r) for g in splits]
             penalty = torch.stack(group_norms).norm(p=self.p)
         else:
@@ -80,76 +81,59 @@ class GroupLRP(nn.Module):
         return self.coef * penalty
 
 
-class AllWeightHead(nn.Module):
-    def __init__(
-        self,
-        finetune_fs: FinetuneFS,
-        output_size: int,
-        *args,
-        **kwargs,
-    ) -> None:
-        super().__init__(*args, **kwargs)
-        self.finetune_fs = finetune_fs
-        self.output_size = output_size
-
-    def _create_linear(self) -> None:
-        self.linear = nn.Linear(
-            in_features=self.finetune_fs.feature_vec.shape[1],
-            out_features=self.output_size,
-            device=self.finetune_fs.device,
-        )
-
-    def forward(self, _: torch.Tensor):
-        # "lazy load" head so that size is automatically calculated
-        if not hasattr(self, "linear"):
-            self._create_linear()
-
-        output = self.linear(self.finetune_fs.feature_vec)
-        self.finetune_fs.feature_vec = torch.empty(
-            size=(0,), device=self.finetune_fs.device
-        )
-        return output
-
-
 class FinetuneFS(Finetune):
     def __init__(self, config: ConfigDict, *args, **kwargs) -> None:
         super().__init__(config, *args, **kwargs)
         self.feature_vec = torch.empty(size=(0,), device=self.device)
+        self.fs_head: nn.Module = None
+        self.setup_done = False
+        self.group_sizes: list[int] = []
 
-    def _get_embedding_sizes(self) -> List[int]:
-        if self.backbone_name == "resnet50":
-            return [2048]
-        elif self.backbone_name == "vitB16":
-            return [768]
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        self.model(x)
+        if not self.fs_head:
+            raise RuntimeError("FinetuneFS model must first be trained!")
+        tmp = self.feature_vec
+        self.feature_vec = torch.empty(size=(0,), device=self.device)
+        return self.fs_head(tmp)
+
+    def _calc_group_lrp(self, coef: float, r: int, p: int):
+        x: torch.Tensor = self.fs_head.weight
+        if coef == 0.0:
+            return torch.tensor(0.0, dtype=x.dtype, device=x.device)
+        axis = 1
+        size_along_axis = x.shape[axis]
+        if self.group_sizes:
+            if sum(self.group_sizes) != size_along_axis:
+                raise ValueError(
+                    f"group_sizes {self.group_sizes} must sum to "
+                    f"{size_along_axis} (got {sum(self.group_sizes)})"
+                )
+            splits = torch.split(x, self.group_sizes, dim=axis)
+            # if the below two lines work, this whole shebang works
+            group_norms = [g.reshape(-1).norm(p=r) for g in splits]
+            penalty = torch.stack(group_norms).norm(p=p)
         else:
-            raise NotImplementedError(f"Backbone {self.backbone_name} not supported!")
+            inner = x.norm(p=r, dim=axis)
+            penalty = inner.norm(p=p)
+        return coef * penalty
 
-    def regularization_fn(self, learning_config, group_lrp) -> Tensor:
-        l1_l2 = self._calc_regularization(
-            learning_config.l1_regularizer, learning_config.l2_regularizer
-        )
-        if hasattr(self.model, "fc"):
-            modules = self.model.fc.modules()
-        elif hasattr(self.model, "heads"):
-            modules = self.model.heads.modules()
+    def regularization_fn(
+        self, learning_config: ConfigDict, group_lrp: GroupLRP
+    ) -> Tensor:
+        # l1_l2 = self._calc_regularization(
+        #     learning_config.l1_regularizer, learning_config.l2_regularizer
+        # )
 
-        # I'm assuming this works, but could probably be refactored to look prettier
-        head_weights = None
-        for module in modules:
-            if isinstance(module, nn.Linear):
-                head_weights = module.weight
-                break
-        if head_weights is None:
-            raise ValueError("No Linear layer with weights found in model head.")
-        lrp_penalty = group_lrp(head_weights)
-        return l1_l2 + lrp_penalty
+        lrp_penalty = group_lrp(self.fs_head.weight)
+        return lrp_penalty
 
     def _train_feature_selection(self) -> None:
-        name = self.backbone_name
-        learning_config = getattr(self.dataset_config.learning_params, name)
+        learning_config = self._get_learning_config(self.dataset_config)
 
-        # unsure if this is used during FS training, need to check with OG code
-        optimizer = self._setup_optimizer(learning_config)
+        optimizer = self._setup_optimizer(
+            optim_name="sgd", lr=learning_config.learning_rate
+        )
         if learning_config.use_cosine_decay:
             scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
                 optimizer, T_max=learning_config.training_steps
@@ -157,37 +141,23 @@ class FinetuneFS(Finetune):
         else:
             scheduler = None
 
-        # czy te embeddingi nam są do czegoś potrzebne?
-        group_sizes = (
-            self.embedding_sizes if learning_config.group_lrp_is_embedding else None
-        )
-        group_lrp = GroupLRP(
-            coef=learning_config.group_lrp_regularizer_coef,
-            r=learning_config.group_lrp_regularizer_r,
-            p=learning_config.group_lrp_regularizer_p,
-            group_sizes=group_sizes,
-        )
-
-        self.model.to(
-            self.device
-        )  # This might not be necessary, but is here just in case
-
         step_count = 0
         pbar = tqdm(total=learning_config.training_steps + 1)
         while step_count < learning_config.training_steps:
-            running_loss, running_acc = 0, 0
-            self.model.train()
+            running_loss = 0
+            self.train()
             for _, data in enumerate(self.support_dataloader):
                 loss, _ = self._train_step(
                     data=data,
                     optimizer=optimizer,
                     accuracy_fn=lambda x, y: 0,
-                    regularization_fn=lambda: self.regularization_fn(
-                        learning_config, group_lrp
+                    regularization_fn=lambda: self._calc_group_lrp(
+                        coef=learning_config.group_lrp_regularizer_coef,
+                        r=learning_config.group_lrp_regularizer_r,
+                        p=learning_config.group_lrp_regularizer_p,
                     ),
                 )
                 running_loss += loss * len(data[0])
-                running_acc += acc * len(data[0])
 
                 step_count += 1
                 pbar.update(1)
@@ -198,11 +168,7 @@ class FinetuneFS(Finetune):
                 scheduler.step()
 
             avg_loss = running_loss / len(self.support_dataloader.dataset)
-            avg_acc = running_acc / len(self.support_dataloader.dataset)
-            print(
-                f"Steps taken: {step_count} Avg loss: "
-                f"{avg_loss:.2f} Avg acc: {avg_acc:.2f}"
-            )
+            print(f"Steps taken: {step_count} Avg loss: {avg_loss:.2f}")
 
         pbar.close()
 
@@ -366,10 +332,12 @@ class FinetuneFS(Finetune):
             tgt_size = int(math.sqrt(target_size // channels))
             if tgt_size == 0:
                 # use global pool if too many channels
-                pooled_output = torch.mean(output, dim=(1, 2))
+                pooled_output = torch.mean(output, dim=(2, 3))
             else:
                 pooled_output = nn.AdaptiveAvgPool2d(tgt_size).to(self.device)(output)
             pooled_output = torch.flatten(pooled_output, start_dim=1)
+            if not self.setup_done:
+                self.group_sizes.append(pooled_output.shape[-1])
             # append its outputs to some tensor later serving as input for linear head
             self.feature_vec = torch.cat((self.feature_vec, pooled_output), dim=1)
             # TODO: remove below line, it's here for debug purposes
@@ -377,6 +345,8 @@ class FinetuneFS(Finetune):
 
         def add_to_feature_vec_2D(module, input, output) -> None:
             self.feature_vec = torch.cat((self.feature_vec, output), dim=1)
+            if not self.setup_done:
+                self.group_sizes.append(output.shape[-1])
             # TODO: remove below line, it's here for debug purposes
             self.calls += 1
 
@@ -386,7 +356,7 @@ class FinetuneFS(Finetune):
             if isinstance(module, nn.MaxPool2d):
                 module.register_forward_hook(add_to_feature_vec)
             elif isinstance(module, nn.AdaptiveAvgPool2d):
-                # INFO: in the paper, this is used. But if so, then it is added twice
+                # INFO: in the paper, the below line is used. But if so, then it is added twice
                 # module.register_forward_pre_hook(add_to_feature_vec)
                 module.register_forward_hook(add_to_feature_vec)
             elif isinstance(module, nn.ReLU):
@@ -399,19 +369,33 @@ class FinetuneFS(Finetune):
                 module.register_forward_hook(add_to_feature_vec_2D)
 
     def _create_head_all_weights(self, output_size: int):
-        # needed args - target_size
-
         # in resnet 50:
         #   sec 3.3, average pooling over non-overlapping patches, get target_size features per layer
         # in vit16b:
         if self.backbone_name == "resnet50":
             tgt_size = self.dataset_config.learning_params.resnet50.target_size
             self._create_feature_vec_resnet50(target_size=tgt_size)
-            head = AllWeightHead(finetune_fs=self, output_size=output_size)
-            self.model = nn.Sequential(self.model, head)
+            self.fs_head = nn.LazyLinear(
+                out_features=self.dataset_config.output_size, device=self.device
+            )
+            # setup group_sizes
             with torch.inference_mode():
-                self.model(torch.randn(size=(32, 3, 224, 224)))
-
+                self.forward(
+                    torch.randn(
+                        size=(
+                            self.dataset_config.learning_params.train_batch_size,
+                            3,
+                            self.dataset_config.input_size,
+                            self.dataset_config.input_size,
+                        )
+                    )
+                )
+            self.setup_done = True
+        else:
+            raise NotImplementedError(
+                f"Backbone named {self.backbone_name} isn't available!"
+            )
+        # TODO: add vit16B
         pass
 
     def _create_head_layers(
@@ -422,8 +406,8 @@ class FinetuneFS(Finetune):
         hidden_layer_size: Optional[int] = None,
         *args,
         **kwargs,
-    ) -> nn.Module:
-        # ATM, this DOES NOT create a head on all weights, creates a regular linear head
+    ) -> nn.Sequential:
+        # KINDA WORKS
         self._create_head_all_weights(output_size)
 
         # this should be working ATM, but it is just training a regular head!!!
@@ -449,15 +433,3 @@ class FinetuneFS(Finetune):
             hidden_layer_size,
         )
         return head
-
-    # def finetune_optimize(
-    #     self,
-    #     support_dataloader: DataLoader,
-    #     dataset_config: ConfigDict,
-    #     query_dataloader: DataLoader,
-    # ) -> None:
-    #     self.support_dataloader = support_dataloader
-    #     self.dataset_config = dataset_config
-    #     self.query_dataloader = query_dataloader
-
-    #     self._setup_head(dataset_config)

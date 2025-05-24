@@ -12,7 +12,7 @@ FLOWERS102CONFIG = ConfigDict(
         "output_head_zeroinit": False,
         "learning_params": ConfigDict(
             {
-                "train_batch_size": 32,
+                "train_batch_size": 64,
                 "eval_batch_size": 50,
                 "resnet50": ConfigDict(
                     {
@@ -22,7 +22,7 @@ FLOWERS102CONFIG = ConfigDict(
                         "grad_clip_value": -1.0,  # Applied if positive.
                         "l1_regularizer": 0.00001,
                         "l2_regularizer": 0.00001,
-                        "group_lrp_regularizer_coef": 0.0,
+                        "group_lrp_regularizer_coef": 1e-4,
                         "group_lrp_regularizer_r": 2.0,
                         "group_lrp_regularizer_p": 1.0,
                         "group_lrp_is_embedding": False,

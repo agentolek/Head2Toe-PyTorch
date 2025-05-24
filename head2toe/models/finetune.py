@@ -6,25 +6,9 @@ from torchmetrics import Accuracy
 from tqdm.auto import tqdm
 import functools
 from typing import Callable
-import torchinfo
 
 # we're going to be doing ONE model for ONE backbone, only storing (???) multiple classifier heads.
 VALID_OUTPUT_HEAD_TYPES = {"nohidden", "frozen", "trainable"}
-
-
-def display_params_fancy(model, input_size):
-    torchinfo.summary(
-        model,
-        input_size=(
-            1,
-            3,
-            input_size,
-            input_size,
-        ),
-        col_names=["input_size", "output_size", "num_params", "trainable"],
-        col_width=20,
-        row_settings=["var_names"],
-    )
 
 
 class Finetune(nn.Module):
@@ -149,17 +133,14 @@ class Finetune(nn.Module):
         elif self._backbone_config.name == "vitB16":
             self.model.heads = head
 
-    def _setup_optimizer(self, learning_config: ConfigDict) -> torch.optim.Optimizer:
-        learning_rate = learning_config.learning_rate
-
-        optimizer = learning_config.optimizer
-        if optimizer == "adam":
-            optimizer = torch.optim.Adam(self.model.parameters(), lr=learning_rate)
-        elif optimizer == "sgd":
-            optimizer = torch.optim.SGD(self.model.parameters(), lr=learning_rate)
+    def _setup_optimizer(self, optim_name: str, lr: float) -> torch.optim.Optimizer:
+        if optim_name == "adam":
+            optimizer = torch.optim.Adam(self.model.parameters(), lr=lr)
+        elif optim_name == "sgd":
+            optimizer = torch.optim.SGD(self.model.parameters(), lr=lr)
         else:
             raise NotImplementedError(
-                f"Optimizer with name: {optimizer} is not recognized!"
+                f"Optimizer with name: {optim_name} is not recognized!"
             )
         return optimizer
 
@@ -169,10 +150,12 @@ class Finetune(nn.Module):
         """
         l1_norm: float = 0
         l2_norm: float = 0
-        for param in self.model.parameters():
-            if param.requires_grad:
-                l1_norm += torch.sum(param.abs())
-                l2_norm += torch.sqrt(torch.sum(param.abs() ** 2))
+        # if this isn't calculated with disabled autograd then it breaks???
+        with torch.inference_mode():
+            for param in self.parameters():
+                if param.requires_grad:
+                    l1_norm = l1_norm + torch.sum(torch.abs(param))
+                    l2_norm = l2_norm + torch.sqrt(torch.sum(torch.abs(param) ** 2))
         return l1_lambda * l1_norm + l2_lambda * l2_norm
 
     def _train_step(
@@ -254,7 +237,9 @@ class Finetune(nn.Module):
         self._setup_head(dataset_config)
         learning_config = self._get_learning_config(dataset_config)
 
-        optimizer = self._setup_optimizer(learning_config)
+        optimizer = self._setup_optimizer(
+            optim_name=learning_config.optimizer, lr=learning_config.learning_rate
+        )
         if learning_config.use_cosine_decay:
             # TODO: this might not work the same as in the paper, where they use:
             # learning_rate = tf.keras.experimental.CosineDecay(
