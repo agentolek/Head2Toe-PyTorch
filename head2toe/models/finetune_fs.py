@@ -10,6 +10,7 @@ from typing import List, Optional, Tuple, Union
 from torch import Tensor
 from torch.utils.data import DataLoader
 import copy
+import math
 
 
 def get_fs_config():
@@ -81,8 +82,8 @@ class GroupLRP(nn.Module):
 class FinetuneFS(Finetune):
     def __init__(self, config: ConfigDict, *args, **kwargs) -> None:
         super().__init__(config, *args, **kwargs)
-        self.embedding_sizes: List[int] = self._get_embedding_sizes()
-        self.fs_config: ConfigDict = config.feature_selection
+        self.feature_vec = torch.empty(size=(0,), device=self.device)
+        self.allow_resnet_relu = False
 
     def _get_embedding_sizes(self) -> List[int]:
         if self.backbone_name == "resnet50":
@@ -91,60 +92,6 @@ class FinetuneFS(Finetune):
             return [768]
         else:
             raise NotImplementedError(f"Backbone {self.backbone_name} not supported!")
-
-    def forward(self, x: Tensor) -> Tensor:
-        if self._backbone_config.name == "resnet50":
-            x = self.model.conv1(x)
-            x = self.model.bn1(x)
-            x = self.model.relu(x)
-            x = self.model.maxpool(x)
-
-            x = self.model.layer1(x)
-            x = self.model.layer2(x)
-            x = self.model.layer3(x)
-            x = self.model.layer4(x)
-
-            x = self.model.avgpool(x)
-            x = torch.flatten(x, 1)
-
-            if hasattr(self, "selected_indices") and self.selected_indices is not None:
-                x = x[:, self.selected_indices]
-            x = self.model.fc(x)
-
-        elif self._backbone_config.name == "vitB16":
-            x = self.model._process_input(x)
-            x = self.model.conv_proj(x)
-            x = x.flatten(2).transpose(1, 2)
-            cls_token = self.model.cls_token.expand(x.shape[0], -1, -1)
-            x = torch.cat((cls_token, x), dim=1)
-            x = x + self.model.encoder.pos_embedding
-            x = self.model.encoder.dropout(x)
-
-            x = self.model.encoder.layers(x)
-            x = self.model.encoder.ln(x)
-            x = x[:, 0]
-
-            if hasattr(self, "selected_indices") and self.selected_indices is not None:
-                x = x[:, self.selected_indices]
-            x = self.model.heads(x)
-
-        return x
-
-    def _create_head_all_weights(
-        self,
-        layer_type: str,
-        in_feature_size: int,
-        output_size: int,
-        hidden_layer_size: Optional[int],
-    ):
-        # TODO: atm, this does not create a head with all weights, it just creates a regular linear head
-        head_all_weights = super()._create_head_layers(
-            layer_type, in_feature_size, output_size, hidden_layer_size
-        )
-        if self._backbone_config.name == "resnet50":
-            self.model.fc = head_all_weights
-        elif self._backbone_config.name == "vitB16":
-            self.model.heads = head_all_weights
 
     def regularization_fn(self, learning_config, group_lrp) -> Tensor:
         l1_l2 = self._calc_regularization(
@@ -383,6 +330,52 @@ class FinetuneFS(Finetune):
             layer_type, in_feature_size, output_size, hidden_layer_size
         )
 
+    calls = 0
+
+    def _create_head_resnet50(self, target_size: int):
+        #
+        def add_to_feature_vec(
+            module: nn.Module, input: torch.Tensor, output: torch.Tensor
+        ) -> None:
+            channels = output.shape[1]
+            tgt_size = int(math.sqrt(target_size // channels))
+            if tgt_size == 0:
+                pooled_output = torch.mean(output, dim=(1, 2))
+            else:
+                pooled_output = nn.AdaptiveAvgPool2d(tgt_size).to(self.device)(output)
+            pooled_output = torch.flatten(pooled_output, start_dim=1)
+            # append its outputs to some tensor later serving as input for linear head
+            self.feature_vec = torch.cat((self.feature_vec, pooled_output), dim=1)
+            self.calls += 1
+
+        first_relu = True
+        # add features from layers according to appendix C
+        for module in self.model.modules():
+            if isinstance(module, nn.MaxPool2d):
+                module.register_forward_hook(add_to_feature_vec)
+            elif isinstance(module, nn.AdaptiveAvgPool2d):
+                # INFO: in the paper, this is used. But if so, then it is added twice
+                # module.register_forward_pre_hook(add_to_feature_vec)
+                module.register_forward_hook(add_to_feature_vec)
+            elif isinstance(module, nn.ReLU):
+                # add all but first ReLU
+                if first_relu:
+                    first_relu = False
+                    continue
+                module.register_forward_hook(add_to_feature_vec)
+
+    def _create_head_all_weights(self):
+        # needed args - target_size
+
+        # in resnet 50:
+        #   sec 3.3, average pooling over non-overlapping patches, get target_size features per layer
+        # in vit16b:
+        if self.backbone_name == "resnet50":
+            tgt_size = self.dataset_config.learning_params.resnet50.target_size
+            self._create_head_resnet50(target_size=tgt_size)
+
+        pass
+
     def _create_head_layers(
         self,
         layer_type: str,
@@ -393,9 +386,7 @@ class FinetuneFS(Finetune):
         **kwargs,
     ) -> nn.Module:
         # ATM, this DOES NOT create a head on all weights, creates a regular linear head
-        self._create_head_all_weights(
-            layer_type, in_feature_size, output_size, hidden_layer_size
-        )
+        self._create_head_all_weights()
 
         # this should be working ATM, but it is just training a regular head!!!
         self._train_feature_selection()

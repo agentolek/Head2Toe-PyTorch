@@ -35,6 +35,7 @@ FLOWERS102CONFIG = ConfigDict(
                         # ('', 'unit_vector', 'per_feature')
                         # "feature_normalization": "unit_vector", -> might not be necessary?
                         "log_freq": 50,
+                        "target_size": 512,
                     }
                 ),
             }

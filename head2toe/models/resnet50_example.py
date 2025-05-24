@@ -20,21 +20,24 @@ def display_params_fancy(model, input_size):
     )
 
 
-img = decode_image("head2toe/models/assets/cat.jpg")
+# img = decode_image("head2toe/models/assets/cat.jpg")
 
-weights = ViT_B_16_Weights.DEFAULT
-model = vit_b_16(weights=weights)
+# weights = ViT_B_16_Weights.DEFAULT
+# model = vit_b_16(weights=weights)
+weights = ResNet50_Weights.DEFAULT
+model = resnet50(weights=weights)
 model.eval()
 
+model.relu = torch.nn.ReLU()
 # torch.save(model.state_dict())
 display_params_fancy(model, 224)
 
 preprocess = weights.transforms()
 
-batch = preprocess(img).unsqueeze(0)
+# batch = preprocess(img).unsqueeze(0)
 
-prediction = model(batch).squeeze(0).softmax(0)
-class_id = prediction.argmax().item()
-score = prediction[class_id].item()
-category_name = weights.meta["categories"][class_id]
-print(f"{category_name}: {100 * score:.1f}%")
+# prediction = model(batch).squeeze(0).softmax(0)
+# class_id = prediction.argmax().item()
+# score = prediction[class_id].item()
+# category_name = weights.meta["categories"][class_id]
+# print(f"{category_name}: {100 * score:.1f}%")
