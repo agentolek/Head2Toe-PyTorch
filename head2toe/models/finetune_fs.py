@@ -1,3 +1,4 @@
+from __future__ import annotations
 from models.finetune import Finetune
 from ml_collections import ConfigDict
 from sklearn import ensemble as skens
@@ -79,11 +80,41 @@ class GroupLRP(nn.Module):
         return self.coef * penalty
 
 
+class AllWeightHead(nn.Module):
+    def __init__(
+        self,
+        finetune_fs: FinetuneFS,
+        output_size: int,
+        *args,
+        **kwargs,
+    ) -> None:
+        super().__init__(*args, **kwargs)
+        self.finetune_fs = finetune_fs
+        self.output_size = output_size
+
+    def _create_linear(self) -> None:
+        self.linear = nn.Linear(
+            in_features=self.finetune_fs.feature_vec.shape[1],
+            out_features=self.output_size,
+            device=self.finetune_fs.device,
+        )
+
+    def forward(self, _: torch.Tensor):
+        # "lazy load" head so that size is automatically calculated
+        if not hasattr(self, "linear"):
+            self._create_linear()
+
+        output = self.linear(self.finetune_fs.feature_vec)
+        self.finetune_fs.feature_vec = torch.empty(
+            size=(0,), device=self.finetune_fs.device
+        )
+        return output
+
+
 class FinetuneFS(Finetune):
     def __init__(self, config: ConfigDict, *args, **kwargs) -> None:
         super().__init__(config, *args, **kwargs)
         self.feature_vec = torch.empty(size=(0,), device=self.device)
-        self.allow_resnet_relu = False
 
     def _get_embedding_sizes(self) -> List[int]:
         if self.backbone_name == "resnet50":
@@ -116,7 +147,6 @@ class FinetuneFS(Finetune):
     def _train_feature_selection(self) -> None:
         name = self.backbone_name
         learning_config = getattr(self.dataset_config.learning_params, name)
-        optimizer = self._setup_optimizer(learning_config)
 
         # unsure if this is used during FS training, need to check with OG code
         if learning_config.use_cosine_decay:
@@ -332,20 +362,26 @@ class FinetuneFS(Finetune):
 
     calls = 0
 
-    def _create_head_resnet50(self, target_size: int):
-        #
+    def _create_feature_vec_resnet50(self, target_size: int):
         def add_to_feature_vec(
             module: nn.Module, input: torch.Tensor, output: torch.Tensor
         ) -> None:
             channels = output.shape[1]
             tgt_size = int(math.sqrt(target_size // channels))
             if tgt_size == 0:
+                # use global pool if too many channels
                 pooled_output = torch.mean(output, dim=(1, 2))
             else:
                 pooled_output = nn.AdaptiveAvgPool2d(tgt_size).to(self.device)(output)
             pooled_output = torch.flatten(pooled_output, start_dim=1)
             # append its outputs to some tensor later serving as input for linear head
             self.feature_vec = torch.cat((self.feature_vec, pooled_output), dim=1)
+            # TODO: remove below line, it's here for debug purposes
+            self.calls += 1
+
+        def add_to_feature_vec_2D(module, input, output) -> None:
+            self.feature_vec = torch.cat((self.feature_vec, output), dim=1)
+            # TODO: remove below line, it's here for debug purposes
             self.calls += 1
 
         first_relu = True
@@ -363,8 +399,10 @@ class FinetuneFS(Finetune):
                     first_relu = False
                     continue
                 module.register_forward_hook(add_to_feature_vec)
+            elif isinstance(module, nn.Linear):
+                module.register_forward_hook(add_to_feature_vec_2D)
 
-    def _create_head_all_weights(self):
+    def _create_head_all_weights(self, output_size: int):
         # needed args - target_size
 
         # in resnet 50:
@@ -372,7 +410,11 @@ class FinetuneFS(Finetune):
         # in vit16b:
         if self.backbone_name == "resnet50":
             tgt_size = self.dataset_config.learning_params.resnet50.target_size
-            self._create_head_resnet50(target_size=tgt_size)
+            self._create_feature_vec_resnet50(target_size=tgt_size)
+            head = AllWeightHead(finetune_fs=self, output_size=output_size)
+            self.model = nn.Sequential(self.model, head)
+            with torch.inference_mode():
+                self.model(torch.randn(size=(32, 3, 224, 224)))
 
         pass
 
@@ -386,7 +428,7 @@ class FinetuneFS(Finetune):
         **kwargs,
     ) -> nn.Module:
         # ATM, this DOES NOT create a head on all weights, creates a regular linear head
-        self._create_head_all_weights()
+        self._create_head_all_weights(output_size)
 
         # this should be working ATM, but it is just training a regular head!!!
         self._train_feature_selection()

@@ -35,20 +35,20 @@ class Finetune(nn.Module):
 
     def __init__(self, config: ConfigDict, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
-        self._backbone_config = config.backbone
+        self._backbone_config: ConfigDict = config.backbone
         # TODO: add ability to work on multiple GPUs here?
         self._GPU_setup(config)
         self._load_backbone()
 
     def _GPU_setup(self, config: ConfigDict) -> None:
         # TODO: add legitimate code here to support multi-GPU processing
-        self.device = config.device
+        self.device: str = config.device
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.model(x)
 
     def _load_backbone(self) -> None:
-        name = self._backbone_config.name
+        name: str = self._backbone_config.name
 
         if name == "resnet50":
             weights = torchvision.models.ResNet50_Weights.DEFAULT
