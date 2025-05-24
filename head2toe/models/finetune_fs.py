@@ -149,17 +149,13 @@ class FinetuneFS(Finetune):
         learning_config = getattr(self.dataset_config.learning_params, name)
 
         # unsure if this is used during FS training, need to check with OG code
+        optimizer = self._setup_optimizer(learning_config)
         if learning_config.use_cosine_decay:
             scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
                 optimizer, T_max=learning_config.training_steps
             )
         else:
             scheduler = None
-
-        # is this necessary - I think only loss matters for FS selection, but I could be mistaken
-        accuracy_fn = Accuracy(
-            "multiclass", num_classes=self.dataset_config.output_size
-        )
 
         # czy te embeddingi nam są do czegoś potrzebne?
         group_sizes = (
@@ -180,12 +176,12 @@ class FinetuneFS(Finetune):
         pbar = tqdm(total=learning_config.training_steps + 1)
         while step_count < learning_config.training_steps:
             running_loss, running_acc = 0, 0
-            self.train()
+            self.model.train()
             for _, data in enumerate(self.support_dataloader):
-                loss, acc = self._train_step(
+                loss, _ = self._train_step(
                     data=data,
                     optimizer=optimizer,
-                    accuracy_fn=accuracy_fn,
+                    accuracy_fn=lambda x, y: 0,
                     regularization_fn=lambda: self.regularization_fn(
                         learning_config, group_lrp
                     ),
