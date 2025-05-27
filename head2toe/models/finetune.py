@@ -101,7 +101,6 @@ class Finetune(nn.Module):
         Changes the model's head inplace in order to suit the dataset being processed.
         Also takes into consideration the output_head_type/output_head_zeroinit args.
 
-        TODO: maybe add storing heads to this method?
         TODO: this will throw out random errors if given a string with no hidden size when it's needed
         """
         extra_layer_info = dataset_config.output_head_type.split("_")

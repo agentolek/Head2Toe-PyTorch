@@ -1,15 +1,11 @@
 from __future__ import annotations
 from models.finetune import Finetune
 from ml_collections import ConfigDict
-from sklearn import ensemble as skens
-from sklearn import feature_selection as skfs
 import torch
 from tqdm.auto import tqdm
 import torch.nn as nn
-from typing import List, Optional, Tuple, Union
+from typing import List, Optional, Tuple
 from torch import Tensor
-from torch.utils.data import DataLoader
-import copy
 import math
 
 
@@ -96,6 +92,7 @@ class FinetuneFS(Finetune):
             running_loss = 0
             self.train()
             for _, data in enumerate(self.support_dataloader):
+                # TODO: this has to be moved somewhere else, or even better, don't use append, just reset data
                 self.feature_vec = torch.empty(size=(0,), device=self.device)
 
                 loss, _ = self._train_step(
@@ -109,6 +106,7 @@ class FinetuneFS(Finetune):
                     ),
                 )
                 running_loss += loss * len(data[0])
+                print(f"Loss for step {step_count + 1}: {loss:.6f}")
 
                 step_count += 1
                 pbar.update(1)
@@ -119,159 +117,62 @@ class FinetuneFS(Finetune):
                 scheduler.step()
 
             avg_loss = running_loss / len(self.support_dataloader.dataset)
-            print(f"Steps taken: {step_count} Avg loss: {avg_loss:.2f}")
+            print(f"Steps taken: {step_count} Avg loss: {avg_loss:.6f}")
 
         pbar.close()
 
-    def _embed_batch(self, x: Tensor, is_training: bool = False) -> List[Tensor]:
-        # this returns model output, wrapped if necessary
-        output_backbone = self.model(x)
-        if isinstance(output_backbone, list):
-            return output_backbone
-        else:
-            return [output_backbone]
-
-    def _embed_dataset(self, dataloader: DataLoader) -> Tuple[List[Tensor], Tensor]:
-        # batch_embedding_lists = prediction vectors for all members of dataset
-        # TODO: so this should def be run with torch.inference_mode()
-        batch_embedding_lists: List[
-            List[Tensor]
-        ] = []  # shape [nr_batches, 1, batch_size, nr_classes], last batch will be misshaped
-        labels: List[Tensor] = []
-        for x, y in dataloader:
-            labels.append(y)
-            batch_embedding_lists.append(self._embed_batch(x))
-        labels: Tensor = torch.concat(labels, axis=0)  # shape [len(dataset)]
-        output_embeddings = []  # shape = [len(dataset), nr_classes]
-        for i in range(len(batch_embedding_lists[0])):
-            embedding_i = [batch[i] for batch in batch_embedding_lists]
-            output_embeddings.append(torch.concat(embedding_i, axis=0))
-        return output_embeddings, labels
-
-    def _compute_relevance_scores(self, fs_config: ConfigDict) -> Tensor:
-        embeddings, labels = self._embed_dataset(self.support_dataloader)
-        concat_embeddings = torch.cat(embeddings, dim=-1)
-        if fs_config.type == "random":
-            all_scores = torch.randn(
-                concat_embeddings.shape[1]
-            )  # returns scores in the shape = [nr_classes] ???
-
-        elif fs_config.type.startswith("variance"):
-            all_scores = torch.std(concat_embeddings, dim=0)
-
-        elif fs_config.type.startswith("sklearn"):
-            embeddings_np = concat_embeddings.cpu().numpy()
-            labels_np = labels.cpu().numpy()
-            f_name = "_".join(fs_config.type.strip().split("_")[1:])
-            if f_name == "trees":
-                clf = skens.ExtraTreesClassifier(n_estimators=50)
-                clf.fit(embeddings_np, labels_np)
-                all_scores = torch.tensor(clf.feature_importances_)
-            else:
-                score_fn = getattr(skfs, f_name)
-                selector = skfs.SelectPercentile(score_fn)
-                selector.fit(embeddings_np, labels_np)
-                all_scores = torch.tensor(selector.scores_)
-        elif fs_config.type.startswith("connectivity"):
-            new_config = copy.deepcopy(fs_config)
-            new_config.feature_selection.type = "none"
-            if new_config.feature_selection.is_overwrite:
-                fs_config = new_config.feature_selection
-                overwrite_dict = fs_config.learning_config_overwrite
-                for k, v in overwrite_dict.items():
-                    setattr(new_config, k, v)
-            output_head = self._optimize_finetune(
-                new_config, self.support_dataloader, None, return_output_head=True
-            )
-            weights = output_head.layers[0].kernel
-
-            if fs_config.type == "connectivity_l1":
-                all_scores = torch.sum(torch.abs(weights), dim=1)
-            elif fs_config.type == "connectivity_l2layer":
-                if fs_config.group_lrp_is_embedding:
-                    new_scores = []
-                    for group in torch.split(weights, self.embedding_sizes, dim=0):
-                        score = torch.linalg.norm(group, ord=2, dim=1)
-                        group_norm = torch.linalg.norm(
-                            torch.reshape(group, [-1]), ord=2
-                        )
-                        new_scores.append(torch.ones_like(score) * group_norm)
-                    all_scores = torch.cat(new_scores, 0)
-                else:
-                    all_scores = torch.linalg.norm(weights, ord=2, dim=1)
-                    new_scores = [
-                        torch.ones_like(score) * torch.mean(score)
-                        for score in torch.split(all_scores, self.embedding_sizes)
-                    ]
-                    all_scores = torch.cat(new_scores, 0)
-            elif fs_config.type == "connectivity_l2":
-                all_scores = torch.sum(weights**2, dim=1)
-            elif fs_config.type == "connectivity_linf":
-                all_scores, _ = torch.max(torch.abs(weights), dim=1)
-            else:
-                raise ValueError(f"config_fs.type: {fs_config.type} not valid")
-            del output_head, weights
-        else:
-            raise ValueError(f"Unknown FS type: {fs_config.type}")
-        return all_scores
+    def _compute_relevance_scores(self) -> Tensor:
+        # not sure what this is used for, it is described nowhere in the paper
+        # uses connectivity_l2 in og code, which is this:
+        # all_scores = tf.reduce_sum(weights**2, axis=1)
+        return torch.sum(torch.square(self.fs_head.weight), dim=0)
 
     def _select_fraction(
         self,
         scores: Tensor,
         keep_fraction: float,
-        keep_fraction_offset: int,
-        mean_interpolation_coef: float = 0,
     ) -> Tensor:
-        n_kept = keep_fraction_offset + int(torch.numel(scores) * keep_fraction)
-        if mean_interpolation_coef > 0:
-            scores, _ = self._interpolate_scores_towards_mean(
-                scores, mean_interpolation_coef
-            )
-        _, sorted_indices = torch.topk(scores, k=n_kept)
-        return sorted_indices[
-            keep_fraction_offset:
-        ]  # I'm assuming this should be slices, but not sure
+        # TODO - currently missing keep_fraction_offset and interpolate_mean_coef
+        num_kept = int(torch.numel(scores) * keep_fraction)
+        _, indices = torch.topk(scores, k=num_kept, sorted=False)
+        return indices
 
-    def _interpolate_scores_towards_mean(
-        self, scores: Tensor, coef: float
-    ) -> Tuple[Tensor, List[Tensor]]:
-        new_scores = []
-        # TODO: remove mean_scores, maybe do transform inplace?
-        mean_scores = []
-        for c_scores in torch.split(scores, self.embedding_sizes):
-            c_score_mean = torch.mean(c_scores)
-            mean_scores.append(c_score_mean)
-            c_scores = c_scores * (1 - coef) + c_score_mean * coef
-            new_scores.append(c_scores)
-        return torch.cat(new_scores, 0), mean_scores
+    # def _interpolate_scores_towards_mean(
+    #     self, scores: Tensor, coef: float
+    # ) -> Tuple[Tensor, List[Tensor]]:
+    #     new_scores = []
+    #     # TODO: remove mean_scores, maybe do transform inplace?
+    #     mean_scores = []
+    #     for c_scores in torch.split(scores, self.embedding_sizes):
+    #         c_score_mean = torch.mean(c_scores)
+    #         mean_scores.append(c_score_mean)
+    #         c_scores = c_scores * (1 - coef) + c_score_mean * coef
+    #         new_scores.append(c_scores)
+    #     return torch.cat(new_scores, 0), mean_scores
 
-    def _broadcast_indices(self, kept_indices_all: Tensor) -> List[Tensor]:
-        start_index = 0
-        selected_feature_indices = []
-        for embedding_size in self.embedding_sizes:
-            end_index = start_index + embedding_size
-            kept_indices = torch.masked_select(
-                kept_indices_all,
-                torch.logical_and(
-                    kept_indices_all >= start_index, kept_indices_all < end_index
-                ),
-            )
-            kept_indices -= start_index
-            start_index = end_index
-            selected_feature_indices.append(kept_indices)
-        return selected_feature_indices
-
-    def _create_head_on_features(
-        self,
-        selected_indices: Tensor,
-        layer_type: str,
-        output_size: int,
-        hidden_layer_size: Optional[int],
-    ) -> nn.Module:
+    def _create_head_on_features(self, selected_indices: Tensor) -> nn.Module:
         in_feature_size = len(selected_indices)
-        return super()._create_head_layers(
-            layer_type, in_feature_size, output_size, hidden_layer_size
+        self.fs_head = (
+            nn.Linear(
+                in_features=in_feature_size,
+                out_features=self.dataset_config.output_size,
+            )
+            .to(self.device)
+            .requires_grad_(True)
         )
+
+        def _get_features(module, input):
+            tmp = tuple([input[0][:, selected_indices]])
+            return tmp
+
+        self.fs_head.register_forward_pre_hook(_get_features)
+
+        def _clear_feature_vec(module, args, output):
+            self.feature_vec = self.feature_vec = torch.empty(
+                size=(0,), device=self.device
+            )
+
+        self.fs_head.register_forward_hook(_clear_feature_vec)
 
     adaptive_pools: dict[int, nn.Module] = {}
 
@@ -288,7 +189,12 @@ class FinetuneFS(Finetune):
                 # create AdaptivePool for tgt_size if it doesn't exist yet
                 if not self.setup_done and tgt_size not in self.adaptive_pools.keys():
                     adaptive_layer: nn.Module = (
-                        nn.AdaptiveAvgPool2d(tgt_size).to(self.device).requires_grad_()
+                        nn.AdaptiveAvgPool2d(tgt_size)
+                        .to(self.device)
+                        .requires_grad_(False)
+                    )
+                    self.add_module(
+                        name=f"AdaptivePool2d-{tgt_size}", module=adaptive_layer
                     )
                     self.adaptive_pools[tgt_size] = adaptive_layer
                 pooled_output = self.adaptive_pools[tgt_size](output)
@@ -321,13 +227,12 @@ class FinetuneFS(Finetune):
             elif isinstance(module, nn.Linear):
                 module.register_forward_hook(add_to_feature_vec_2D)
 
-    def _create_head_all_weights(self, output_size: int):
+    def _create_head_all_weights(self, target_size: int):
         # in resnet 50:
         #   sec 3.3, average pooling over non-overlapping patches, get target_size features per layer
         # in vit16b:
         if self.backbone_name == "resnet50":
-            tgt_size = self.dataset_config.learning_params.resnet50.target_size
-            self._create_feature_vec_resnet50(target_size=tgt_size)
+            self._create_feature_vec_resnet50(target_size=target_size)
             self.fs_head = nn.LazyLinear(
                 out_features=self.dataset_config.output_size, device=self.device
             )
@@ -351,38 +256,29 @@ class FinetuneFS(Finetune):
         # TODO: add vit16B
         pass
 
-    def _create_head_layers(
-        self,
-        layer_type: str,
-        in_feature_size: int,
-        output_size: int,
-        hidden_layer_size: Optional[int] = None,
-        *args,
-        **kwargs,
-    ) -> nn.Sequential:
+    def _setup_head(self, dataset_config: ConfigDict) -> None:
+        if self.backbone_name == "resnet50":
+            learning_config = dataset_config.learning_params.resnet50
+        elif self.backbone_name == "vitB16":
+            learning_config = dataset_config.learning_params.vitB16
+        else:
+            raise NotImplementedError(
+                f"Backbone named {self.backbone_name} isn't available!"
+            )
+
         # KINDA WORKS
-        self._create_head_all_weights(output_size)
+        self._create_head_all_weights(learning_config.target_size)
 
-        # also KINDA WORKS
-        self._train_feature_selection()
+        # also KINDA WORKS, loss doesn't go down tho
+        # self._train_feature_selection()
 
-        # compute relevance score for each feature, with current dict returns "random" in weird shape
-        relevance_scores = self._compute_relevance_scores(self.fs_config)
+        # WORKS
+        relevance_scores: torch.Tensor = self._compute_relevance_scores()
 
-        # select a given fraction of the features with highest relevance scores, might not work on 2D and up tensors of indices
+        # WORKS
         selected_indices = self._select_fraction(
-            relevance_scores,
-            self.fs_config.keep_fraction,
-            self.fs_config.keep_fraction_offset,
-            mean_interpolation_coef=self.fs_config.mean_interpolation_coef,
+            relevance_scores, learning_config.keep_fraction
         )
-        self.selected_indices = selected_indices
 
-        # create and return new head which takes inputs from selected features
-        head = self._create_head_on_features(
-            selected_indices,
-            layer_type,
-            output_size,
-            hidden_layer_size,
-        )
-        return head
+        # create new head which takes inputs from selected features
+        self._create_head_on_features(selected_indices)
