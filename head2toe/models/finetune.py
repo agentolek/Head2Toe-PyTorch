@@ -166,7 +166,6 @@ class Finetune(nn.Module):
         regularization_fn: Callable,
         loss_fn=torch.nn.CrossEntropyLoss(),
     ) -> tuple[float, float]:
-        # TODO: (and complete above type hints)
         X, y = data
         # TODO: These should be put to device as part of their transform during their dataset's creation
         X = X.to(self.device)

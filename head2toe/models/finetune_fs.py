@@ -42,45 +42,6 @@ def get_fs_config():
     return fs_config
 
 
-# TODO: does this have to be a separate module? It was a module in og code cause that's how TF works,
-# unsure if we need to keep it that way
-# UPDATE - this definitely shouldn't be a separate class, let alone a module
-# TODO: no clue if this works atm, just gonna trust Marta's code
-class GroupLRP(nn.Module):
-    def __init__(
-        self,
-        coef: float = 0.0,
-        r: Union[float, str] = 2,
-        p: Union[float, str] = 1,
-        group_sizes: Optional[List[int]] = None,
-    ) -> None:
-        super().__init__()
-        self.coef = float(coef)
-        self.r = float(r) if r != "inf" else float("inf")
-        self.p = float(p) if p != "inf" else float("inf")
-        self.group_sizes = group_sizes
-
-    def forward(self, x: Tensor) -> Tensor:
-        if self.coef == 0.0:
-            return torch.tensor(0.0, dtype=x.dtype, device=x.device)
-        axis = 1
-        size_along_axis = x.shape[axis]
-        if self.group_sizes:
-            if sum(self.group_sizes) != size_along_axis:
-                raise ValueError(
-                    f"group_sizes {self.group_sizes} must sum to "
-                    f"{size_along_axis} (got {sum(self.group_sizes)})"
-                )
-            splits = torch.split(x, self.group_sizes, dim=axis)
-            # if the below two lines work, this whole shebang works
-            group_norms = [g.reshape(-1).norm(p=self.r) for g in splits]
-            penalty = torch.stack(group_norms).norm(p=self.p)
-        else:
-            inner = x.norm(p=self.r, dim=axis)
-            penalty = inner.norm(p=self.p)
-        return self.coef * penalty
-
-
 class FinetuneFS(Finetune):
     def __init__(self, config: ConfigDict, *args, **kwargs) -> None:
         super().__init__(config, *args, **kwargs)
@@ -93,13 +54,11 @@ class FinetuneFS(Finetune):
         self.model(x)
         if not self.fs_head:
             raise RuntimeError("FinetuneFS model must first be trained!")
-        tmp = self.feature_vec
-        self.feature_vec = torch.empty(size=(0,), device=self.device)
-        return self.fs_head(tmp)
+        return self.fs_head(self.feature_vec)
 
     def _calc_group_lrp(self, coef: float, r: int, p: int):
         x: torch.Tensor = self.fs_head.weight
-        if coef == 0.0:
+        if coef < 1e-07:
             return torch.tensor(0.0, dtype=x.dtype, device=x.device)
         axis = 1
         size_along_axis = x.shape[axis]
@@ -117,16 +76,6 @@ class FinetuneFS(Finetune):
             inner = x.norm(p=r, dim=axis)
             penalty = inner.norm(p=p)
         return coef * penalty
-
-    def regularization_fn(
-        self, learning_config: ConfigDict, group_lrp: GroupLRP
-    ) -> Tensor:
-        # l1_l2 = self._calc_regularization(
-        #     learning_config.l1_regularizer, learning_config.l2_regularizer
-        # )
-
-        lrp_penalty = group_lrp(self.fs_head.weight)
-        return lrp_penalty
 
     def _train_feature_selection(self) -> None:
         learning_config = self._get_learning_config(self.dataset_config)
@@ -147,6 +96,8 @@ class FinetuneFS(Finetune):
             running_loss = 0
             self.train()
             for _, data in enumerate(self.support_dataloader):
+                self.feature_vec = torch.empty(size=(0,), device=self.device)
+
                 loss, _ = self._train_step(
                     data=data,
                     optimizer=optimizer,
@@ -322,7 +273,7 @@ class FinetuneFS(Finetune):
             layer_type, in_feature_size, output_size, hidden_layer_size
         )
 
-    calls = 0
+    adaptive_pools: dict[int, nn.Module] = {}
 
     def _create_feature_vec_resnet50(self, target_size: int):
         def add_to_feature_vec(
@@ -334,21 +285,23 @@ class FinetuneFS(Finetune):
                 # use global pool if too many channels
                 pooled_output = torch.mean(output, dim=(2, 3))
             else:
-                pooled_output = nn.AdaptiveAvgPool2d(tgt_size).to(self.device)(output)
+                # create AdaptivePool for tgt_size if it doesn't exist yet
+                if not self.setup_done and tgt_size not in self.adaptive_pools.keys():
+                    adaptive_layer: nn.Module = (
+                        nn.AdaptiveAvgPool2d(tgt_size).to(self.device).requires_grad_()
+                    )
+                    self.adaptive_pools[tgt_size] = adaptive_layer
+                pooled_output = self.adaptive_pools[tgt_size](output)
             pooled_output = torch.flatten(pooled_output, start_dim=1)
             if not self.setup_done:
                 self.group_sizes.append(pooled_output.shape[-1])
             # append its outputs to some tensor later serving as input for linear head
             self.feature_vec = torch.cat((self.feature_vec, pooled_output), dim=1)
-            # TODO: remove below line, it's here for debug purposes
-            self.calls += 1
 
         def add_to_feature_vec_2D(module, input, output) -> None:
             self.feature_vec = torch.cat((self.feature_vec, output), dim=1)
             if not self.setup_done:
                 self.group_sizes.append(output.shape[-1])
-            # TODO: remove below line, it's here for debug purposes
-            self.calls += 1
 
         first_relu = True
         # add features from layers according to appendix C
@@ -378,19 +331,19 @@ class FinetuneFS(Finetune):
             self.fs_head = nn.LazyLinear(
                 out_features=self.dataset_config.output_size, device=self.device
             )
-            # setup group_sizes
-            with torch.inference_mode():
-                self.forward(
-                    torch.randn(
-                        size=(
-                            self.dataset_config.learning_params.train_batch_size,
-                            3,
-                            self.dataset_config.input_size,
-                            self.dataset_config.input_size,
-                        )
+            # run dummy load for Lazy layer
+            self.forward(
+                torch.randn(
+                    size=(
+                        self.dataset_config.learning_params.train_batch_size,
+                        3,
+                        self.dataset_config.input_size,
+                        self.dataset_config.input_size,
                     )
                 )
+            )
             self.setup_done = True
+            # self.fs_head.requires_grad_()
         else:
             raise NotImplementedError(
                 f"Backbone named {self.backbone_name} isn't available!"
@@ -410,7 +363,7 @@ class FinetuneFS(Finetune):
         # KINDA WORKS
         self._create_head_all_weights(output_size)
 
-        # this should be working ATM, but it is just training a regular head!!!
+        # also KINDA WORKS
         self._train_feature_selection()
 
         # compute relevance score for each feature, with current dict returns "random" in weird shape

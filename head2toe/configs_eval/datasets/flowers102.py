@@ -12,14 +12,14 @@ FLOWERS102CONFIG = ConfigDict(
         "output_head_zeroinit": False,
         "learning_params": ConfigDict(
             {
-                "train_batch_size": 64,
+                "train_batch_size": 32,
                 "eval_batch_size": 50,
                 "resnet50": ConfigDict(
                     {
                         # TODO: some of these are backbone-independent and should be moved over
                         "optimizer": "adam",  # adadelta, adadelta_adaptive, sgd
-                        "learning_rate": 0.1,
-                        "grad_clip_value": -1.0,  # Applied if positive.
+                        "learning_rate": 0.01,
+                        # "grad_clip_value": -1.0,  # Applied if positive.
                         "l1_regularizer": 0.00001,
                         "l2_regularizer": 0.00001,
                         "group_lrp_regularizer_coef": 1e-4,
@@ -35,7 +35,7 @@ FLOWERS102CONFIG = ConfigDict(
                         # ('', 'unit_vector', 'per_feature')
                         # "feature_normalization": "unit_vector", -> might not be necessary?
                         "log_freq": 50,
-                        "target_size": 512,
+                        "target_size": 8192,
                     }
                 ),
             }

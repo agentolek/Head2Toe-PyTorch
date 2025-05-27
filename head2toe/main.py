@@ -30,10 +30,10 @@ device = "cuda" if torch.cuda.is_available() else "cpu"
 
 
 if __name__ == "__main__":
-    # just change this to "Finetune" in order to run the base model
     model_config = RESNET50LINEARCONFIG
     fs_config = get_fs_config()
     model_config.update(fs_config)
+    # just change this to "Finetune" in order to run the base model
     model = FinetuneFS(model_config)
     # train_dataloader, test_dataloader = get_test_data(
     #     "/home/agentolek/ZPRP/zprp_25l/datasets/"
@@ -50,5 +50,6 @@ if __name__ == "__main__":
     accuracy_fn = Accuracy("multiclass", num_classes=FLOWERS102CONFIG.output_size).to(
         device
     )
+
     avg_loss, avg_acc = model.eval_model(test_dataloader, accuracy_fn=accuracy_fn)
     print(f"Loss on test: {avg_loss:.2f}, Acc on test: {avg_acc:.2f}")
