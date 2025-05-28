@@ -1,5 +1,6 @@
 from configs_eval.datasets.flowers102 import FLOWERS102CONFIG
 from configs_eval.models.resnet_linear import RESNET50LINEARCONFIG
+from configs_eval.models.vitB16_linear import VIT16BLINEARCONFIG
 
 from models.finetune import Finetune
 from models.finetune_fs import FinetuneFS
@@ -30,7 +31,8 @@ device = "cuda" if torch.cuda.is_available() else "cpu"
 
 
 if __name__ == "__main__":
-    model_config = RESNET50LINEARCONFIG
+    # model_config = RESNET50LINEARCONFIG
+    model_config = 
     # just change this to "Finetune" in order to run the base model
     model = FinetuneFS(model_config)
     # train_dataloader, test_dataloader = get_test_data(
