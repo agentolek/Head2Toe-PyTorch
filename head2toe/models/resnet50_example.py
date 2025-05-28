@@ -42,7 +42,7 @@ model = vit_b_16(weights=weights)
 model.eval()
 
 # torch.save(model.state_dict())
-display_params_fancy(model, 224)
+# display_params_fancy(model, 224)
 
 preprocess = weights.transforms()
 

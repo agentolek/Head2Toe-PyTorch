@@ -10,29 +10,10 @@ import torch
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
 
-# def get_test_data(path):
-#     weights = torchvision.models.ResNet50_Weights.DEFAULT
-
-#     data = torchvision.datasets.Flowers102(
-#         root=path, download=True, transform=weights.transforms()
-#     )
-#     train_data, test_data = torch.utils.data.random_split(data, [0.8, 0.2])
-#     # test_data = torchvision.datasets.Flowers102(
-#     #     root=path, download=True, train=False, transform=weights.transforms()
-#     # )
-#     train_dataloader = torch.utils.data.DataLoader(
-#         train_data, batch_size=32, shuffle=True
-#     )
-#     test_dataloader = torch.utils.data.DataLoader(
-#         test_data, batch_size=50, shuffle=True
-#     )
-#     print(len(train_data), len(test_data))
-#     return train_dataloader, test_dataloader
-
 
 if __name__ == "__main__":
-    model_config = RESNET50LINEARCONFIG
-    # model_config = VIT16BLINEARCONFIG
+    # model_config = RESNET50LINEARCONFIG
+    model_config = VIT16BLINEARCONFIG
     # just change this to "Finetune" in order to run the base model
     model = FinetuneFS(model_config)
     # train_dataloader, test_dataloader = get_test_data(

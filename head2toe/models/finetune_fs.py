@@ -17,6 +17,7 @@ class FinetuneFS(Finetune):
         self.fs_head: nn.Module = None
         self.setup_done = False
         self.group_sizes: list[int] = []
+        self.adaptive_pools: dict[str, nn.Module] = {}
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         self.model(x)
@@ -130,42 +131,7 @@ class FinetuneFS(Finetune):
 
         self.fs_head.register_forward_hook(_clear_feature_vec)
 
-    adaptive_pools: dict[int, nn.Module] = {}
-
-    def _create_feature_vec_resnet50(
-        self, target_size: int, hook2D: Callable, hook4D: Callable
-    ) -> None:
-        # def add_to_feature_vec_4D(module, args, output) -> None:
-        #     channels = output.shape[1]
-        #     tgt_size = int(math.sqrt(target_size // channels))
-        #     if tgt_size == 0:
-        #         # use global pool if too many channels
-        #         pooled_output = torch.mean(output, dim=(2, 3))
-        #     else:
-        #         # create AdaptivePool for tgt_size if it doesn't exist yet
-        #         if not self.setup_done and tgt_size not in self.adaptive_pools.keys():
-        #             adaptive_layer: nn.Module = (
-        #                 nn.AdaptiveAvgPool2d(tgt_size)
-        #                 .to(self.device)
-        #                 .requires_grad_(False)
-        #             )
-        #             # not sure if this is necessary
-        #             self.add_module(
-        #                 name=f"AdaptivePool2d-{tgt_size}", module=adaptive_layer
-        #             )
-        #             self.adaptive_pools[tgt_size] = adaptive_layer
-        #         pooled_output = self.adaptive_pools[tgt_size](output)
-        #     pooled_output = torch.flatten(pooled_output, start_dim=1)
-        #     if not self.setup_done:
-        #         self.group_sizes.append(pooled_output.shape[-1])
-        #     # append its outputs to tensor later serving as input for linear head
-        #     self.feature_vec = torch.cat((self.feature_vec, pooled_output), dim=1)
-
-        # def add_to_feature_vec_2D(module, args, output) -> None:
-        #     self.feature_vec = torch.cat((self.feature_vec, output), dim=1)
-        #     if not self.setup_done:
-        #         self.group_sizes.append(output.shape[-1])
-
+    def _create_feature_vec_resnet50(self, hook2D: Callable, hook4D: Callable) -> None:
         first_relu = True
         # add features from layers according to appendix C
         for module in self.model.modules():
@@ -184,15 +150,37 @@ class FinetuneFS(Finetune):
             elif isinstance(module, nn.Linear):
                 module.register_forward_hook(hook=hook2D)
 
-    def _create_feature_vec_vitB16(self, target_size: int) -> None:
-        pass
-        # for module in self.model.modules():
-        #     if isinstance(module, nn.MultiheadAttention):
-        #         module.register_forward_hook()
-        #     elif isinstance(module, )
+    def _create_feature_vec_vitB16(
+        self, hook2D: Callable, hook3D: Callable, hook4D: Callable
+    ) -> None:
+        calls = 0
+        for name, module in self.model.named_modules():
+            if isinstance(module, nn.MultiheadAttention):
+                calls += 1
+                module.register_forward_hook(hook3D)
+            elif isinstance(module, nn.GELU):
+                calls += 1
+                module.register_forward_hook(hook3D)
+            elif isinstance(module, nn.Linear) and name == "0":
+                calls += 1
+                module.register_forward_hook(hook3D)
+            elif isinstance(module, nn.LayerNorm) and name in ("ln", "ln_1"):
+                calls += 1
+                module.register_forward_hook(hook3D)
+            elif isinstance(module, nn.Linear) and name == "head":
+                calls += 1
+                module.register_forward_hook(hook2D)
+            elif isinstance(module, nn.Conv2d):
+                calls += 1
+                module.register_forward_hook(hook4D)
+        print(f"Layers added: {calls}")
 
     def _setup_add_to_vec_methods(self, target_size: int) -> tuple[Callable]:
-        def add_to_feature_vec_2D(
+        """
+        Creates all hooks needed to intercept intermediate layer outputs.
+        """
+
+        def _add_to_feature_vec_2D(
             module: nn.Module, args, output: torch.Tensor
         ) -> None:
             """
@@ -203,16 +191,38 @@ class FinetuneFS(Finetune):
             if not self.setup_done:
                 self.group_sizes.append(output.shape[-1])
 
-        def add_to_feature_vec_3D(
+        def _add_to_feature_vec_3D(
             module: nn.Module, args, output: torch.Tensor
         ) -> None:
             """
             Forward hook used to add a layer's output to self.feature_vec.
             Works if the output is a 3D tensor.
             """
-            channels = output.shape[2]
+            _, n_token, channels = output.shape
+            tgt_size = target_size // channels
+            if tgt_size == 0:
+                # use global pool if too many channels
+                pooled_output = torch.mean(output, dim=1)
+            else:
+                if not self.setup_done and tgt_size not in self.adaptive_pools.keys():
+                    # TODO - this could be pooling wrong dim and wrong tgt_size
+                    adaptive_layer: nn.Module = (
+                        nn.AdaptiveAvgPool1d(tgt_size)
+                        .to(self.device)
+                        .requires_grad_(False)
+                    )
+                    self.add_module(
+                        name=f"AdaptivePool1d-{tgt_size}", module=adaptive_layer
+                    )
+                    self.adaptive_pools[f"AdaptivePool1d-{tgt_size}"] = adaptive_layer
+                pooled_output = self.adaptive_pools[f"AdaptivePool1d-{tgt_size}"](
+                    output
+                )
+            if not self.setup_done:
+                self.group_sizes.append(pooled_output.shape[-1])
+            self.feature_vec = torch.cat((self.feature_vec, pooled_output), dim=1)
 
-        def add_to_feature_vec_4D(
+        def _add_to_feature_vec_4D(
             module: nn.Module, args, output: torch.Tensor
         ) -> None:
             """
@@ -236,31 +246,29 @@ class FinetuneFS(Finetune):
                     self.add_module(
                         name=f"AdaptivePool2d-{tgt_size}", module=adaptive_layer
                     )
-                    self.adaptive_pools[tgt_size] = adaptive_layer
-                pooled_output = self.adaptive_pools[tgt_size](output)
+                    self.adaptive_pools[f"AdaptivePool2d-{tgt_size}"] = adaptive_layer
+                pooled_output = self.adaptive_pools[f"AdaptivePool2d-{tgt_size}"](
+                    output
+                )
             pooled_output = torch.flatten(pooled_output, start_dim=1)
             if not self.setup_done:
                 self.group_sizes.append(pooled_output.shape[-1])
             # append its outputs to tensor later serving as input for linear head
             self.feature_vec = torch.cat((self.feature_vec, pooled_output), dim=1)
 
-        return (add_to_feature_vec_2D, add_to_feature_vec_3D, add_to_feature_vec_4D)
+        return _add_to_feature_vec_2D, _add_to_feature_vec_3D, _add_to_feature_vec_4D
 
     def _create_head_all_weights(self, target_size: int):
-        # in resnet 50:
-        #   sec 3.3, average pooling over non-overlapping patches, get target_size features per layer
-        # in vit16b:
         def _clear_feature_vec(module=None, args=None, output=None):
             self.feature_vec = torch.empty(size=(0,), device=self.device)
 
         hook2D, hook3D, hook4D = self._setup_add_to_vec_methods(target_size=target_size)
 
+        # The layers added are taken from Appendix C of the paper
         if self.backbone_name == "resnet50":
-            self._create_feature_vec_resnet50(
-                target_size=target_size, hook2D=hook2D, hook4D=hook4D
-            )
+            self._create_feature_vec_resnet50(hook2D, hook4D)
         elif self.backbone_name == "vitB16":
-            self._create_feature_vec_vitB16(target_size=target_size)
+            self._create_feature_vec_vitB16(hook2D, hook3D, hook4D)
         else:
             raise NotImplementedError(
                 f"Backbone named {self.backbone_name} isn't available!"
@@ -281,7 +289,6 @@ class FinetuneFS(Finetune):
             )
         )
         self.setup_done = True
-        pass
 
     def _setup_head(self, dataset_config: ConfigDict) -> None:
         if self.backbone_name == "resnet50":
@@ -293,12 +300,10 @@ class FinetuneFS(Finetune):
                 f"Backbone named {self.backbone_name} isn't available!"
             )
 
-        # KINDA WORKS
+        # WORKS
         self._create_head_all_weights(learning_config.target_size)
 
-        create_computation_graph_resnet50(self, filename="fs_all_weights_head.gv")
-
-        # also KINDA WORKS, loss doesn't go down tho
+        # WORKS
         self._train_feature_selection()
 
         # WORKS
@@ -308,14 +313,6 @@ class FinetuneFS(Finetune):
         selected_indices = self._select_fraction(
             relevance_scores, learning_config.keep_fraction
         )
-        # this runs control case, where we take features from next to last layer
-        # selected_indices = torch.arange(
-        #     start=27135,
-        #     end=29183,
-        #     step=1,
-        # )
-        # print(selected_indices[:5], selected_indices[-5:])
 
-        # create new head which takes inputs from selected features
+        # WORKS
         self._create_head_on_features(selected_indices)
-        create_computation_graph_resnet50(self, filename="selected_weights_head.gv")

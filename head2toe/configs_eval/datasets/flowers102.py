@@ -3,7 +3,7 @@ from ml_collections import ConfigDict
 FLOWERS102CONFIG = ConfigDict(
     {
         "dataset": "Flowers",
-        "input_size": 240,
+        "input_size": 224,
         "output_size": 102,
         # valid values: nohidden, frozen_XXX, trainable_XXX, where XXX is the size of the hidden layer
         "output_head_type": "nohidden",
