@@ -18,6 +18,7 @@ def display_params_fancy(model, input_size):
         col_names=["input_size", "output_size", "num_params", "trainable"],
         col_width=20,
         row_settings=["var_names"],
+        depth=5,
     )
 
 
@@ -34,16 +35,20 @@ def create_computation_graph_resnet50(model, filename):
     ).render(filename=filename, directory="/home/agentolek/ZPRP/zprp_25l/debug")
 
 
-# weights = ViT_B_16_Weights.DEFAULT
-# model = vit_b_16(weights=weights)
-weights = ResNet50_Weights.DEFAULT
-model = resnet50(weights=weights)
+weights = ViT_B_16_Weights.DEFAULT
+model = vit_b_16(weights=weights)
+# weights = ResNet50_Weights.DEFAULT
+# model = resnet50(weights=weights)
 model.eval()
 
 # torch.save(model.state_dict())
-# display_params_fancy(model, 224)
+display_params_fancy(model, 224)
 
 preprocess = weights.transforms()
+
+# for name, module in model.named_modules():
+#     if isinstance(module, torch.nn.LayerNorm):
+#         print(name)
 
 
 # prediction = model(batch).squeeze(0).softmax(0)
