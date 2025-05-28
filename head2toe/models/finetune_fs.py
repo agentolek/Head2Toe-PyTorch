@@ -161,13 +161,15 @@ class FinetuneFS(Finetune):
             elif isinstance(module, nn.GELU):
                 calls += 1
                 module.register_forward_hook(hook3D)
-            elif isinstance(module, nn.Linear) and name == "0":
+            elif isinstance(module, nn.Linear) and name[-1] == "3":
                 calls += 1
                 module.register_forward_hook(hook3D)
-            elif isinstance(module, nn.LayerNorm) and name in ("ln", "ln_1"):
+            elif isinstance(module, nn.LayerNorm) and (
+                name.endswith("ln") or name.endswith("ln_1")
+            ):
                 calls += 1
                 module.register_forward_hook(hook3D)
-            elif isinstance(module, nn.Linear) and name == "head":
+            elif isinstance(module, nn.Linear) and name.endswith("head"):
                 calls += 1
                 module.register_forward_hook(hook2D)
             elif isinstance(module, nn.Conv2d):
@@ -192,12 +194,15 @@ class FinetuneFS(Finetune):
                 self.group_sizes.append(output.shape[-1])
 
         def _add_to_feature_vec_3D(
-            module: nn.Module, args, output: torch.Tensor
+            module: nn.Module, args, output: tuple[torch.Tensor] | torch.Tensor
         ) -> None:
             """
             Forward hook used to add a layer's output to self.feature_vec.
             Works if the output is a 3D tensor.
             """
+            if isinstance(output, tuple):
+                # MultiHeadAttention packs output into a tuple
+                output = output[0]
             _, n_token, channels = output.shape
             tgt_size = target_size // channels
             if tgt_size == 0:
@@ -216,8 +221,9 @@ class FinetuneFS(Finetune):
                     )
                     self.adaptive_pools[f"AdaptivePool1d-{tgt_size}"] = adaptive_layer
                 pooled_output = self.adaptive_pools[f"AdaptivePool1d-{tgt_size}"](
-                    output
+                    output.transpose(1, 2)
                 )
+            pooled_output = torch.flatten(pooled_output, start_dim=1)
             if not self.setup_done:
                 self.group_sizes.append(pooled_output.shape[-1])
             self.feature_vec = torch.cat((self.feature_vec, pooled_output), dim=1)

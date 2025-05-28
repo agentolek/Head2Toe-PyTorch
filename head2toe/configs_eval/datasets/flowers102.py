@@ -51,8 +51,8 @@ FLOWERS102CONFIG = ConfigDict(
                         "group_lrp_regularizer_r": 2.0,
                         "group_lrp_regularizer_p": 1.0,
                         "group_lrp_is_embedding": False,
-                        "keep_fraction": 0.1,
-                        "training_steps": 120,
+                        "keep_fraction": 0.02,
+                        "training_steps": 500,
                         # "data_fraction": 1.0,
                         # "cached_eval": True,
                         "use_cosine_decay": True,
@@ -61,7 +61,7 @@ FLOWERS102CONFIG = ConfigDict(
                         # ('', 'unit_vector', 'per_feature')
                         # "feature_normalization": "unit_vector", -> might not be necessary?
                         "log_freq": 50,
-                        "target_size": 512,
+                        "target_size": 768,
                     }
                 ),
             }
