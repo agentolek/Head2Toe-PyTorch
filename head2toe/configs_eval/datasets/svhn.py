@@ -1,5 +1,6 @@
 from ml_collections import ConfigDict
 
+output_size = 10
 
 resnet50 = ConfigDict({
     "target_size": 24576,
@@ -8,6 +9,7 @@ resnet50 = ConfigDict({
     "training_steps": 500,
     "l1_regularizer": 0.00001,
     "l2_regularizer": 0.00001,
+    "input_size": 240,
 })
 
 vitB16 = ConfigDict({
@@ -17,4 +19,5 @@ vitB16 = ConfigDict({
     "training_steps": 500,
     "l1_regularizer": 0.00001,
     "l2_regularizer": 0.00001,
+    "input_size": 224,
 })

@@ -1,6 +1,8 @@
 from ml_collections import ConfigDict
 
 
+output_size = 9
+
 resnet50 = ConfigDict({
     "target_size": 8192,
     "keep_fraction": 0.050,
@@ -8,6 +10,7 @@ resnet50 = ConfigDict({
     "training_steps": 5000,
     "l1_regularizer": 0.00100,
     "l2_regularizer": 0.00100,
+    "input_size": 240,
 })
 
 
@@ -18,4 +21,5 @@ sNORB_Elev_vitB16 = ConfigDict({
     "training_steps": 5000,
     "l1_regularizer": 0.00100,
     "l2_regularizer": 0.00100,
+    "input_size": 224,
 })
