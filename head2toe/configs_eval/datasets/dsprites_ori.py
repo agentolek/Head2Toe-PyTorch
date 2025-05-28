@@ -1,7 +1,7 @@
 from ml_collections import ConfigDict
 
 
-output_size = 40
+output_size = 16
 
 resnet50 = ConfigDict({
     "target_size": 512,

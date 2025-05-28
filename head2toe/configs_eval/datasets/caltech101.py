@@ -1,7 +1,7 @@
 from ml_collections import ConfigDict
 
 
-output_size = 101
+output_size = 102
 
 resnet50 = ConfigDict({
     "learning_rate": 0.01,
