@@ -2,8 +2,10 @@
 head2toe/models/assets
 data
 
-# debug computation graphs
+# debug computation graphs and others
 *.gv*
+debug
+
 
 # vscode
 .vscode

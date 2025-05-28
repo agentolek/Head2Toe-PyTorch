@@ -21,12 +21,17 @@ def display_params_fancy(model, input_size):
     )
 
 
-def create_computation_graph_resnet50(model):
+def create_computation_graph_resnet50(model, filename):
     preprocess = ResNet50_Weights.DEFAULT.transforms()
     img = decode_image("/home/agentolek/ZPRP/zprp_25l/head2toe/models/assets/cat.jpeg")
     batch = preprocess(img).unsqueeze(0)
 
-    make_dot(model(batch), params=dict(model.named_parameters())).render()
+    make_dot(
+        model(batch),
+        params=dict(model.named_parameters()),
+        show_attrs=True,
+        show_saved=True,
+    ).render(filename=filename, directory="/home/agentolek/ZPRP/zprp_25l/debug")
 
 
 # weights = ViT_B_16_Weights.DEFAULT

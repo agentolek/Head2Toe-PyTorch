@@ -231,7 +231,7 @@ class FinetuneFS(Finetune):
         # KINDA WORKS
         self._create_head_all_weights(learning_config.target_size)
 
-        create_computation_graph_resnet50(self)
+        create_computation_graph_resnet50(self, filename="fs_all_weights_head.gv")
 
         # also KINDA WORKS, loss doesn't go down tho
         # self._train_feature_selection()
@@ -246,3 +246,4 @@ class FinetuneFS(Finetune):
 
         # create new head which takes inputs from selected features
         self._create_head_on_features(selected_indices)
+        create_computation_graph_resnet50(self, filename="selected_weights_head.gv")

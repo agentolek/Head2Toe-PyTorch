@@ -40,6 +40,7 @@ if __name__ == "__main__":
         data_config=FLOWERS102CONFIG,
         transform=model.preprocess,
     )
+
     model.finetune_optimize(
         dataset_config=FLOWERS102CONFIG,
         support_dataloader=train_dataloader,
