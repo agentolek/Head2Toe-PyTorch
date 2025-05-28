@@ -1,7 +1,7 @@
 from ml_collections import ConfigDict
 
 DEFAULTCONFIG = ConfigDict({
-        "dataset": "clevr_count",
+        "dataset": None,
         "output_head_type": "nohidden", # valid values: nohidden, frozen_XXX, trainable_XXX, where XXX is the size of the hidden layer
         "output_head_zeroinit": False,
         "learning_params": ConfigDict(
