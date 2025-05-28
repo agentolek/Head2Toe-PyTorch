@@ -4,38 +4,9 @@ from ml_collections import ConfigDict
 import torch
 from tqdm.auto import tqdm
 import torch.nn as nn
-from typing import List, Optional, Tuple
 from torch import Tensor
 import math
-
-
-def get_fs_config():
-    fs_config = ConfigDict(
-        {
-            "feature_selection": ConfigDict(
-                {
-                    # Following types exist: 'connectivity_mask',
-                    # 'connectivity_l1', 'random', 'none', 'variance' and
-                    # 'sklearn_x' where x in
-                    # [chi2, f_classif, mutual_info_classif, trees]
-                    "type": "random",
-                    "fs_dataset": "",
-                    "is_overwrite": False,
-                    "average_over_k": 1,
-                    "keep_fraction": 0.1,
-                    "keep_fraction_offset": 0,
-                    "mean_interpolation_coef": 0.0,
-                    "learning_config_overwrite": ConfigDict(
-                        {
-                            "group_lrp_regularizer_coef": 1e-4,
-                            "finetune_backbones": False,
-                        }
-                    ),
-                }
-            ),
-        }
-    )
-    return fs_config
+from models.resnet50_example import create_computation_graph_resnet50
 
 
 class FinetuneFS(Finetune):
@@ -93,7 +64,6 @@ class FinetuneFS(Finetune):
             self.train()
             for _, data in enumerate(self.support_dataloader):
                 # TODO: this has to be moved somewhere else, or even better, don't use append, just reset data
-                self.feature_vec = torch.empty(size=(0,), device=self.device)
 
                 loss, _ = self._train_step(
                     data=data,
@@ -122,6 +92,7 @@ class FinetuneFS(Finetune):
         pbar.close()
 
     def _compute_relevance_scores(self) -> Tensor:
+        # TODO - potentially add other methods of feature selection
         # not sure what this is used for, it is described nowhere in the paper
         # uses connectivity_l2 in og code, which is this:
         # all_scores = tf.reduce_sum(weights**2, axis=1)
@@ -136,19 +107,6 @@ class FinetuneFS(Finetune):
         num_kept = int(torch.numel(scores) * keep_fraction)
         _, indices = torch.topk(scores, k=num_kept, sorted=False)
         return indices
-
-    # def _interpolate_scores_towards_mean(
-    #     self, scores: Tensor, coef: float
-    # ) -> Tuple[Tensor, List[Tensor]]:
-    #     new_scores = []
-    #     # TODO: remove mean_scores, maybe do transform inplace?
-    #     mean_scores = []
-    #     for c_scores in torch.split(scores, self.embedding_sizes):
-    #         c_score_mean = torch.mean(c_scores)
-    #         mean_scores.append(c_score_mean)
-    #         c_scores = c_scores * (1 - coef) + c_score_mean * coef
-    #         new_scores.append(c_scores)
-    #     return torch.cat(new_scores, 0), mean_scores
 
     def _create_head_on_features(self, selected_indices: Tensor) -> nn.Module:
         in_feature_size = len(selected_indices)
@@ -168,9 +126,7 @@ class FinetuneFS(Finetune):
         self.fs_head.register_forward_pre_hook(_get_features)
 
         def _clear_feature_vec(module, args, output):
-            self.feature_vec = self.feature_vec = torch.empty(
-                size=(0,), device=self.device
-            )
+            self.feature_vec = torch.empty(size=(0,), device=self.device)
 
         self.fs_head.register_forward_hook(_clear_feature_vec)
 
@@ -193,6 +149,7 @@ class FinetuneFS(Finetune):
                         .to(self.device)
                         .requires_grad_(False)
                     )
+                    # not sure if this is necessary
                     self.add_module(
                         name=f"AdaptivePool2d-{tgt_size}", module=adaptive_layer
                     )
@@ -201,7 +158,7 @@ class FinetuneFS(Finetune):
             pooled_output = torch.flatten(pooled_output, start_dim=1)
             if not self.setup_done:
                 self.group_sizes.append(pooled_output.shape[-1])
-            # append its outputs to some tensor later serving as input for linear head
+            # append its outputs to tensor later serving as input for linear head
             self.feature_vec = torch.cat((self.feature_vec, pooled_output), dim=1)
 
         def add_to_feature_vec_2D(module, input, output) -> None:
@@ -231,11 +188,15 @@ class FinetuneFS(Finetune):
         # in resnet 50:
         #   sec 3.3, average pooling over non-overlapping patches, get target_size features per layer
         # in vit16b:
+        def _clear_feature_vec(module=None, args=None, output=None):
+            self.feature_vec = torch.empty(size=(0,), device=self.device)
+
         if self.backbone_name == "resnet50":
             self._create_feature_vec_resnet50(target_size=target_size)
             self.fs_head = nn.LazyLinear(
                 out_features=self.dataset_config.output_size, device=self.device
             )
+            self.fs_head.register_forward_hook(_clear_feature_vec)
             # run dummy load for Lazy layer
             self.forward(
                 torch.randn(
@@ -248,6 +209,7 @@ class FinetuneFS(Finetune):
                 )
             )
             self.setup_done = True
+
             # self.fs_head.requires_grad_()
         else:
             raise NotImplementedError(
@@ -268,6 +230,8 @@ class FinetuneFS(Finetune):
 
         # KINDA WORKS
         self._create_head_all_weights(learning_config.target_size)
+
+        create_computation_graph_resnet50(self)
 
         # also KINDA WORKS, loss doesn't go down tho
         # self._train_feature_selection()
