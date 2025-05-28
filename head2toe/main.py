@@ -16,9 +16,7 @@ if __name__ == "__main__":
     model_config = VIT16BLINEARCONFIG
     # just change this to "Finetune" in order to run the base model
     model = FinetuneFS(model_config)
-    # train_dataloader, test_dataloader = get_test_data(
-    #     "/home/agentolek/ZPRP/zprp_25l/datasets/"
-    # )
+
     train_dataloader, test_dataloader = input_pipeline(
         data_config=FLOWERS102CONFIG,
         transform=model.preprocess,
