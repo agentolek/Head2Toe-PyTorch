@@ -76,7 +76,6 @@ class FinetuneFS(Finetune):
                     ),
                 )
                 running_loss += loss * len(data[0])
-                print(f"Loss for step {step_count + 1}: {loss:.6f}")
 
                 step_count += 1
                 pbar.update(1)
@@ -209,8 +208,6 @@ class FinetuneFS(Finetune):
                 )
             )
             self.setup_done = True
-
-            # self.fs_head.requires_grad_()
         else:
             raise NotImplementedError(
                 f"Backbone named {self.backbone_name} isn't available!"
@@ -234,7 +231,7 @@ class FinetuneFS(Finetune):
         create_computation_graph_resnet50(self, filename="fs_all_weights_head.gv")
 
         # also KINDA WORKS, loss doesn't go down tho
-        # self._train_feature_selection()
+        self._train_feature_selection()
 
         # WORKS
         relevance_scores: torch.Tensor = self._compute_relevance_scores()
@@ -243,6 +240,13 @@ class FinetuneFS(Finetune):
         selected_indices = self._select_fraction(
             relevance_scores, learning_config.keep_fraction
         )
+        # this runs control case, where we take features from next to last layer
+        # selected_indices = torch.arange(
+        #     start=27135,
+        #     end=29183,
+        #     step=1,
+        # )
+        # print(selected_indices[:5], selected_indices[-5:])
 
         # create new head which takes inputs from selected features
         self._create_head_on_features(selected_indices)

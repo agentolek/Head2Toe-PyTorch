@@ -134,9 +134,9 @@ class Finetune(nn.Module):
 
     def _setup_optimizer(self, optim_name: str, lr: float) -> torch.optim.Optimizer:
         if optim_name == "adam":
-            optimizer = torch.optim.Adam(self.model.parameters(), lr=lr)
+            optimizer = torch.optim.Adam(self.parameters(), lr=lr)
         elif optim_name == "sgd":
-            optimizer = torch.optim.SGD(self.model.parameters(), lr=lr)
+            optimizer = torch.optim.SGD(self.parameters(), lr=lr)
         else:
             raise NotImplementedError(
                 f"Optimizer with name: {optim_name} is not recognized!"
@@ -249,9 +249,7 @@ class Finetune(nn.Module):
         else:
             scheduler = None
 
-        self.model.to(
-            self.device
-        )  # This might not be necessary, but is here just in case
+        self.to(self.device)  # This might not be necessary, but is here just in case
 
         step_count = 0
         accuracy_fn = Accuracy("multiclass", num_classes=dataset_config.output_size).to(
