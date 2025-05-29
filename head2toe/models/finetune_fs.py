@@ -138,7 +138,7 @@ class FinetuneFS(Finetune):
             if isinstance(module, nn.MaxPool2d):
                 module.register_forward_hook(hook=hook4D)
             elif isinstance(module, nn.AdaptiveAvgPool2d):
-                # INFO: in the paper, the below line is used. But if so, then it is added twice
+                # INFO: in the paper, the below line is used. But if so, then these features are added twice
                 # module.register_forward_pre_hook(add_to_feature_vec)
                 module.register_forward_hook(hook=hook4D)
             elif isinstance(module, nn.ReLU):

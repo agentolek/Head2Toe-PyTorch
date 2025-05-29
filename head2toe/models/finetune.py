@@ -143,12 +143,12 @@ class Finetune(nn.Module):
             )
         return optimizer
 
-    def _calc_regularization(self, l1_lambda: float, l2_lambda: float) -> float:
+    def _calc_regularization(self, l1_lambda: float, l2_lambda: float) -> torch.Tensor:
         """
         Calculates both l1 and l2 regularization for all trainable parameters.
         """
-        l1_norm: float = 0
-        l2_norm: float = 0
+        l1_norm: torch.Tensor = torch.Tensor([0])
+        l2_norm: torch.Tensor = torch.Tensor([0])
         # if this isn't calculated with disabled autograd then it breaks???
         with torch.inference_mode():
             for param in self.parameters():
@@ -172,7 +172,7 @@ class Finetune(nn.Module):
 
         y_logits: torch.Tensor = self.forward(X)
         y_preds = y_logits.argmax(dim=1)
-        loss = loss_fn(y_logits, y) + regularization_fn()
+        loss = loss_fn(y_logits, y) + regularization_fn().item()
         accuracy = accuracy_fn(y_preds, y)
 
         optimizer.zero_grad()
