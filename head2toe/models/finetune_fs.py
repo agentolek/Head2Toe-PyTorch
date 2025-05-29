@@ -50,18 +50,18 @@ class FinetuneFS(Finetune):
         learning_config = self._get_learning_config(self.dataset_config)
 
         optimizer = self._setup_optimizer(
-            optim_name="sgd", lr=learning_config.learning_rate
+            optim_name="sgd", lr=learning_config.model_params.learning_rate
         )
         if learning_config.use_cosine_decay:
             scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-                optimizer, T_max=learning_config.training_steps
+                optimizer, T_max=learning_config.model_params.training_steps
             )
         else:
             scheduler = None
 
         step_count = 0
-        pbar = tqdm(total=learning_config.training_steps + 1)
-        while step_count < learning_config.training_steps:
+        pbar = tqdm(total=learning_config.model_params.training_steps + 1)
+        while step_count < learning_config.model_params.training_steps:
             running_loss = 0
             self.train()
             for _, data in enumerate(self.support_dataloader):
@@ -82,7 +82,7 @@ class FinetuneFS(Finetune):
                 step_count += 1
                 pbar.update(1)
 
-                if step_count >= learning_config.training_steps:
+                if step_count >= learning_config.model_params.training_steps:
                     break
             if scheduler:
                 scheduler.step()
@@ -297,14 +297,7 @@ class FinetuneFS(Finetune):
         self.setup_done = True
 
     def _setup_head(self, dataset_config: ConfigDict) -> None:
-        if self.backbone_name == "resnet50":
-            learning_config = dataset_config.learning_params.resnet50
-        elif self.backbone_name == "vitB16":
-            learning_config = dataset_config.learning_params.vitB16
-        else:
-            raise NotImplementedError(
-                f"Backbone named {self.backbone_name} isn't available!"
-            )
+        learning_config = dataset_config.learning_params.model_params
 
         # WORKS
         self._create_head_all_weights(learning_config.target_size)

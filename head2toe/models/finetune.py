@@ -56,7 +56,7 @@ class Finetune(nn.Module):
         """
         Gets appropriate learning config for our backbone from generic dataset config.
         """
-        return dataset_config.learning_params.get(self._backbone_config.name)
+        return dataset_config.learning_params.model_params
 
     def _create_head_layers(
         self,
@@ -233,18 +233,15 @@ class Finetune(nn.Module):
         self.query_dataloader = query_dataloader
 
         self._setup_head(dataset_config)
-        learning_config = self._get_learning_config(dataset_config)
+        learning_config = dataset_config.learning_params
 
         optimizer = self._setup_optimizer(
-            optim_name=learning_config.optimizer, lr=learning_config.learning_rate
+            optim_name=learning_config.optimizer,
+            lr=learning_config.model_params.learning_rate,
         )
         if learning_config.use_cosine_decay:
-            # TODO: this might not work the same as in the paper, where they use:
-            # learning_rate = tf.keras.experimental.CosineDecay(
-            #    learning_rate, learning_config.training_steps
-            # )
             scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
-                optimizer, T_max=learning_config.learning_rate
+                optimizer, T_max=learning_config.model_params.learning_rate
             )
         else:
             scheduler = None
@@ -257,12 +254,12 @@ class Finetune(nn.Module):
         )
         regularization_fn = functools.partial(
             self._calc_regularization,
-            l1_lambda=learning_config.l1_regularizer,
-            l2_lambda=learning_config.l2_regularizer,
+            l1_lambda=learning_config.model_params.l1_regularizer,
+            l2_lambda=learning_config.model_params.l2_regularizer,
         )
 
-        pbar = tqdm(total=learning_config.training_steps + 1)
-        while step_count < learning_config.training_steps:
+        pbar = tqdm(total=learning_config.model_params.training_steps + 1)
+        while step_count < learning_config.model_params.training_steps:
             running_loss, running_acc = 0, 0
             self.train()
             for _, data in enumerate(support_dataloader):
@@ -278,7 +275,7 @@ class Finetune(nn.Module):
                 step_count += 1
                 pbar.update(1)
 
-                if step_count >= learning_config.training_steps:
+                if step_count >= learning_config.model_params.training_steps:
                     break
             if scheduler:
                 scheduler.step()

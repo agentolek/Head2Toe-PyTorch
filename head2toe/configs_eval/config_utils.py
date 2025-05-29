@@ -1,4 +1,4 @@
-from data_config import DEFAULTCONFIG
+from configs_eval.data_config import DEFAULTCONFIG
 from importlib import import_module
 
 
@@ -7,7 +7,7 @@ def get_config(dataset_name, model_name):
     config.update(dataset_name=dataset_name)
 
     try:
-        data_module = import_module(f"datasets.{dataset_name}")
+        data_module = import_module(f"configs_eval.datasets.{dataset_name}")
         data_config = getattr(data_module, model_name)
         config.update(output_size=getattr(data_module, "output_size"))
     except AttributeError:

@@ -1,6 +1,6 @@
 # model test assets
 head2toe/models/assets
-data
+data*
 
 # debug computation graphs and others
 *.gv*

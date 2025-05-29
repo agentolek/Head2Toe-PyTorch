@@ -11,13 +11,13 @@ def input_pipeline(data_config, transform, root_dir="./data"):
     if not root.exists():
         download_datasets()
 
-    train_samples, eval_samples = get_dataset(data_config.dataset, root=root_dir)
+    train_samples, eval_samples = get_dataset(data_config.dataset_name, root=root_dir)
 
     wrapped_train_data = VTABDataset(
-        data_config.dataset, train_samples, root_dir=root_dir, transform=transform
+        data_config.dataset_name, train_samples, root_dir=root_dir, transform=transform
     )
     wrapped_eval_data = VTABDataset(
-        data_config.dataset, eval_samples, root_dir=root_dir, transform=transform
+        data_config.dataset_name, eval_samples, root_dir=root_dir, transform=transform
     )
 
     train_loader = DataLoader(
@@ -45,10 +45,14 @@ def download_datasets(root="./data"):
     )
 
     with zipfile.ZipFile(root / "vtab-1k.zip", "r") as z:
-        z.extractall(root / "vtab-1k")
+        z.extractall(root)
 
 
-def get_dataset(dataset_name, split_ratio=(0.8, 0.2), root="./data"):
+def get_dataset(
+    dataset_name: str,
+    split_ratio: tuple[float, float] = (0.8, 0.2),
+    root: str = "./data",
+):
     label_file = os.path.join(root, "vtab-1k", dataset_name, "test.txt")
     with open(label_file, "r") as f:
         lines = f.readlines()
