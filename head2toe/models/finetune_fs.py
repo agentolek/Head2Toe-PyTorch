@@ -294,7 +294,7 @@ class FinetuneFS(Finetune):
                     self._model_config.input_size,
                     self._model_config.input_size,
                 )
-            )
+            ).to(self.device)
         )
         self.setup_done = True
 
