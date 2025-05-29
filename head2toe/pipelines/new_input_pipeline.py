@@ -6,24 +6,18 @@ import os
 from PIL import Image
 
 
-def input_pipeline(data_config, transform):
-    root = Path(data_config.data_dir)
+def input_pipeline(data_config, transform, root_dir="./data"):
+    root = Path(root_dir)
     if not root.exists():
         download_datasets()
 
-    train_samples, eval_samples = get_dataset(data_config.dataset)
+    train_samples, eval_samples = get_dataset(data_config.dataset, root=root_dir)
 
     wrapped_train_data = VTABDataset(
-        data_config.dataset,
-        train_samples,
-        root_dir=data_config.data_dir,
-        transform=transform,
+        data_config.dataset, train_samples, root_dir=root_dir, transform=transform
     )
     wrapped_eval_data = VTABDataset(
-        data_config.dataset,
-        eval_samples,
-        root_dir=data_config.data_dir,
-        transform=transform,
+        data_config.dataset, eval_samples, root_dir=root_dir, transform=transform
     )
 
     train_loader = DataLoader(

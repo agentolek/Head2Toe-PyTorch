@@ -77,7 +77,7 @@ Projekt jest testowany na VTAB, do którego należy 19 zbiorów danych podzielon
 
 #### Wyspecjalizowane
 - resisc45
-- eurosAT
+- eurosat
 - patch_camelyon
 - diabetic_retinopathy
 
