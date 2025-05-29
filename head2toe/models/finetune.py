@@ -278,6 +278,8 @@ class Finetune(nn.Module):
                         running_acc / data_samples,
                         logfile,
                     )
+                    eval_loss, eval_acc = self.eval_model(query_dataloader, accuracy_fn)
+                    print(f"Evaluation score Step: {step_count} Loss: {eval_loss:.4f} Accuracy: {eval_acc:.4f}")
                 if step_count >= learning_config.model_params.training_steps:
                     break
             if scheduler:
