@@ -1,5 +1,5 @@
 from __future__ import annotations
-from models.finetune import Finetune
+from head2toe.models.finetune import Finetune
 from ml_collections import ConfigDict
 import torch
 from tqdm.auto import tqdm

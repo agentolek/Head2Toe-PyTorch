@@ -1,4 +1,4 @@
-from configs_eval.data_config import DEFAULTCONFIG
+from head2toe.configs_eval.data_config import DEFAULTCONFIG
 from importlib import import_module
 
 
