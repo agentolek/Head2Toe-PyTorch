@@ -2,6 +2,10 @@
 head2toe/models/assets
 data
 
+#debug
+debug
+
+
 # vscode
 .vscode
 
