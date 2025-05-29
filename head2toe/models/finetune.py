@@ -5,7 +5,7 @@ from ml_collections import ConfigDict
 from torchmetrics import Accuracy
 from tqdm.auto import tqdm
 import functools
-from typing import Callable
+from typing import Callable, TextIO
 import datetime
 
 # we're going to be doing ONE model for ONE backbone, only storing (???) multiple classifier heads.
@@ -141,8 +141,8 @@ class Finetune(nn.Module):
         """
         Calculates both l1 and l2 regularization for all trainable parameters.
         """
-        l1_norm: torch.Tensor = torch.Tensor([0])
-        l2_norm: torch.Tensor = torch.Tensor([0])
+        l1_norm: torch.Tensor = torch.Tensor([0]).to(self.device)
+        l2_norm: torch.Tensor = torch.Tensor([0]).to(self.device)
         # if this isn't calculated with disabled autograd then it breaks???
         with torch.inference_mode():
             for param in self.parameters():
@@ -206,21 +206,24 @@ class Finetune(nn.Module):
         avg_acc = running_acc / len(dataloader.dataset)
         return (avg_loss, avg_acc)
 
-    def _log_results(self, steps: int, loss: float, acc: float, logfile:str) -> None:
+    def _log_results(
+        self, steps: int, loss: float, acc: float, logfile: TextIO | None
+    ) -> None:
         print(f"Steps taken: {steps} Avg loss: {loss:.4f} Avg acc: {acc:.4f}")
-        with open(logfile, "a") as f:
-            f.write(f"{datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S')} Step:{steps} Loss:{loss:.4f} Accuracy:F{acc:.4f}\n")
+        if logfile is not None:
+            logfile.write(
+                f"{datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S')} Step:{steps} Loss:{loss:.6f} Accuracy: {acc:.6f}\n"
+            )
 
     def finetune_optimize(
         self,
         support_dataloader: torch.utils.data.DataLoader,
         dataset_config: ConfigDict,
         query_dataloader: torch.utils.data.DataLoader,
+        logfile: TextIO | None = None,
     ) -> None:
         """
         Method to tune model by retraining its linear classifier head.
-
-        ATM, we assume that the Dataloader contains already prepared data!!!
         """
 
         self.support_dataloader = support_dataloader
@@ -228,7 +231,6 @@ class Finetune(nn.Module):
 
         self._setup_head(dataset_config)
         learning_config = dataset_config.learning_params
-        logfile = f"{dataset_config.dataset_name}_{self.backbone_name}_{self.__class__.__qualname__}.txt"
 
         optimizer = self._setup_optimizer(
             optim_name=learning_config.optimizer,
@@ -276,7 +278,7 @@ class Finetune(nn.Module):
                         step_count,
                         running_loss / data_samples,
                         running_acc / data_samples,
-                        logfile,
+                        logfile=logfile,
                     )
                 if step_count >= learning_config.model_params.training_steps:
                     break

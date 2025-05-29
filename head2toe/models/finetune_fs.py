@@ -6,7 +6,6 @@ from tqdm.auto import tqdm
 import torch.nn as nn
 from torch import Tensor
 import math
-from head2toe.models.debug_utils import create_computation_graph_resnet50
 from typing import Callable
 
 
