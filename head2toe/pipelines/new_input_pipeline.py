@@ -13,11 +13,29 @@ def input_pipeline(data_config, transform):
 
     train_samples, eval_samples = get_dataset(data_config.dataset)
 
-    wrapped_train_data = VTABDataset(data_config.dataset, train_samples, root_dir=data_config.data_dir,  transform=transform)
-    wrapped_eval_data = VTABDataset(data_config.dataset, eval_samples, root_dir=data_config.data_dir, transform=transform)
+    wrapped_train_data = VTABDataset(
+        data_config.dataset,
+        train_samples,
+        root_dir=data_config.data_dir,
+        transform=transform,
+    )
+    wrapped_eval_data = VTABDataset(
+        data_config.dataset,
+        eval_samples,
+        root_dir=data_config.data_dir,
+        transform=transform,
+    )
 
-    train_loader = DataLoader(wrapped_train_data, batch_size=data_config.learning_params.train_batch_size, shuffle=True)
-    eval_loader = DataLoader(wrapped_eval_data, batch_size=data_config.learning_params.eval_batch_size, shuffle=False)
+    train_loader = DataLoader(
+        wrapped_train_data,
+        batch_size=data_config.learning_params.train_batch_size,
+        shuffle=True,
+    )
+    eval_loader = DataLoader(
+        wrapped_eval_data,
+        batch_size=data_config.learning_params.eval_batch_size,
+        shuffle=False,
+    )
 
     return train_loader, eval_loader
 
@@ -29,10 +47,10 @@ def download_datasets(root="./data"):
     gdown.download(
         id="1yZKwiKdsBzTfBgnStRveYMokc7GMMd5p",
         output=(root / "vtab-1k.zip").as_posix(),
-        quiet=False
+        quiet=False,
     )
 
-    with zipfile.ZipFile(root / "vtab-1k.zip", 'r') as z:
+    with zipfile.ZipFile(root / "vtab-1k.zip", "r") as z:
         z.extractall(root / "vtab-1k")
 
 
@@ -45,15 +63,19 @@ def get_dataset(dataset_name, split_ratio=(0.8, 0.2), root="./data"):
     train_len = int(total * split_ratio[0])
     val_len = total - train_len
 
-    samples = [(line.strip().split()[0], int(line.strip().split()[1])) for line in lines]
+    samples = [
+        (line.strip().split()[0], int(line.strip().split()[1])) for line in lines
+    ]
 
-    return  random_split(samples, [train_len, val_len])
+    return random_split(samples, [train_len, val_len])
 
 
 class VTABDataset(Dataset):
     def __init__(self, dataset_name, samples, root_dir="data", transform=None):
         self.dataset_name = dataset_name
-        self.root_dir = os.path.join(root_dir, "vtab-1k", dataset_name, "images", "test")
+        self.root_dir = os.path.join(
+            root_dir, "vtab-1k", dataset_name, "images", "test"
+        )
         self.transform = transform
         self.samples = samples
 
