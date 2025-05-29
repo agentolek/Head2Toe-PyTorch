@@ -141,8 +141,8 @@ class Finetune(nn.Module):
         """
         Calculates both l1 and l2 regularization for all trainable parameters.
         """
-        l1_norm: torch.Tensor = torch.Tensor([0])
-        l2_norm: torch.Tensor = torch.Tensor([0])
+        l1_norm: torch.Tensor = torch.Tensor([0]).to(self.device)
+        l2_norm: torch.Tensor = torch.Tensor([0]).to(self.device)
         # if this isn't calculated with disabled autograd then it breaks???
         with torch.inference_mode():
             for param in self.parameters():
