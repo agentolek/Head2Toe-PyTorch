@@ -65,5 +65,5 @@ if __name__ == "__main__":
 
     print(f"Loss on test: {avg_loss:.2f}\n Acc on test: {avg_acc:.2f}")
     logfile = f"{dataset}_{backbone}_{model.__class__.__qualname__}.txt"
-    with open(logfile, "w") as f:
+    with open(logfile, "a") as f:
         f.write(f"Loss on test: {avg_loss:.2f}\n Acc on test: {avg_acc:.2f}\n\n")
