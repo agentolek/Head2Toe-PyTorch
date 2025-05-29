@@ -21,7 +21,6 @@ class Finetune(nn.Module):
         super().__init__(*args, **kwargs)
         self._backbone_config: ConfigDict = config.backbone
         self._model_config: ConfigDict = config
-        # TODO: add ability to work on multiple GPUs here?
         self._GPU_setup(config)
         self._load_backbone()
 
@@ -42,7 +41,6 @@ class Finetune(nn.Module):
             weights = torchvision.models.ViT_B_16_Weights.DEFAULT
             model = torchvision.models.vit_b_16(weights=weights).to(self.device)
         else:
-            # TODO: this should be implemented in create_config or some such
             raise NotImplementedError(f"Backbone name: {name} is not recognized!")
 
         if self._backbone_config.frozen:
@@ -186,14 +184,12 @@ class Finetune(nn.Module):
         running_loss = 0
         running_acc = 0
         if not accuracy_fn:
-            # TODO: this should be changed to reflect size of final layer?
             accuracy_fn = Accuracy(
                 "multiclass", num_classes=len(self.dataset_config.output_size)
             ).to(self.device)
 
         with torch.inference_mode():
             for X, y in dataloader:
-                # TODO: These should be put to device as part of their transform during their dataset's creation
                 X = X.to(self.device)
                 y = y.to(self.device)
 
@@ -209,6 +205,9 @@ class Finetune(nn.Module):
         avg_acc = running_acc / len(dataloader.dataset)
         return (avg_loss, avg_acc)
 
+    def _log_results(self, steps: int, loss: float, acc: float) -> None:
+        print(f"Steps taken: {steps} Avg loss: {loss:.4f} Avg acc: {acc:.4f}")
+
     def finetune_optimize(
         self,
         support_dataloader: torch.utils.data.DataLoader,
@@ -221,10 +220,8 @@ class Finetune(nn.Module):
         ATM, we assume that the Dataloader contains already prepared data!!!
         """
 
-        # TODO: please remove these 3 lines
         self.support_dataloader = support_dataloader
         self.dataset_config = dataset_config
-        self.query_dataloader = query_dataloader
 
         self._setup_head(dataset_config)
         learning_config = dataset_config.learning_params
@@ -252,10 +249,11 @@ class Finetune(nn.Module):
             l2_lambda=learning_config.model_params.l2_regularizer,
         )
 
-        pbar = tqdm(total=learning_config.model_params.training_steps + 1)
+        pbar = tqdm(total=learning_config.model_params.training_steps)
         while step_count < learning_config.model_params.training_steps:
             running_loss, running_acc = 0, 0
             self.train()
+            data_samples = 0
             for _, data in enumerate(support_dataloader):
                 loss, acc = self._train_step(
                     data=data,
@@ -265,19 +263,19 @@ class Finetune(nn.Module):
                 )
                 running_loss += loss * len(data[0])
                 running_acc += acc * len(data[0])
+                data_samples += len(data[0])
 
                 step_count += 1
                 pbar.update(1)
-
+                if step_count % learning_config.log_freq == 0:
+                    self._log_results(
+                        step_count,
+                        running_loss / data_samples,
+                        running_acc / data_samples,
+                    )
                 if step_count >= learning_config.model_params.training_steps:
                     break
             if scheduler:
                 scheduler.step()
-
-            avg_loss = running_loss / len(support_dataloader.dataset)
-            avg_acc = running_acc / len(support_dataloader.dataset)
-            print(
-                f"Steps taken: {step_count} Avg loss: {avg_loss:.2f} Avg acc: {avg_acc:.2f}"
-            )
 
         pbar.close()

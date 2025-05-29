@@ -6,7 +6,7 @@ from tqdm.auto import tqdm
 import torch.nn as nn
 from torch import Tensor
 import math
-from models.resnet50_example import create_computation_graph_resnet50
+from head2toe.models.debug_utils import create_computation_graph_resnet50
 from typing import Callable
 
 
@@ -60,14 +60,13 @@ class FinetuneFS(Finetune):
             scheduler = None
 
         step_count = 0
-        pbar = tqdm(total=learning_config.model_params.training_steps + 1)
+        pbar = tqdm(total=learning_config.model_params.training_steps)
         while step_count < learning_config.model_params.training_steps:
-            running_loss = 0
+            running_loss, running_acc = 0, 0
+            data_samples = 0
             self.train()
             for _, data in enumerate(self.support_dataloader):
-                # TODO: this has to be moved somewhere else, or even better, don't use append, just reset data
-
-                loss, _ = self._train_step(
+                loss, acc = self._train_step(
                     data=data,
                     optimizer=optimizer,
                     accuracy_fn=lambda x, y: 0,
@@ -78,17 +77,21 @@ class FinetuneFS(Finetune):
                     ),
                 )
                 running_loss += loss * len(data[0])
+                running_acc += acc * len(data[0])
+                data_samples += len(data[0])
 
                 step_count += 1
                 pbar.update(1)
 
                 if step_count >= learning_config.model_params.training_steps:
-                    break
+                    self._log_results(
+                        step_count, running_loss / step_count, running_acc / step_count
+                    )
             if scheduler:
                 scheduler.step()
 
-            avg_loss = running_loss / len(self.support_dataloader.dataset)
-            print(f"Steps taken: {step_count} Avg loss: {avg_loss:.6f}")
+            avg_loss = running_loss / data_samples
+            print(f"Steps taken: {step_count} Avg loss: {avg_loss:.4f}")
 
         pbar.close()
 
@@ -210,7 +213,6 @@ class FinetuneFS(Finetune):
                 pooled_output = torch.mean(output, dim=1)
             else:
                 if not self.setup_done and tgt_size not in self.adaptive_pools.keys():
-                    # TODO - this could be pooling wrong dim and wrong tgt_size
                     adaptive_layer: nn.Module = (
                         nn.AdaptiveAvgPool1d(tgt_size)
                         .to(self.device)

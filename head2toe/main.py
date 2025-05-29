@@ -15,7 +15,7 @@ if __name__ == "__main__":
     model_config = RESNET50LINEARCONFIG
     # model_config = VIT16BLINEARCONFIG
     # just change this to Finetune/FinetuneFS to choose model
-    model = FinetuneFS(model_config)
+    model = Finetune(model_config)
 
     data_config = get_config("cifar", "resnet50")
 
