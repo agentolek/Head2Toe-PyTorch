@@ -63,6 +63,35 @@ Poza tym:
 | 19.05.25 - 25.05.25 | Podsumowanie projektu, napisanie dokumentacji. |
 | 26.05.25 - 1.06.25 | <i>czas zapasowy</i> |
 
+### Dane
+Projekt jest testowany na VTAB, do którego należy 19 zbiorów danych podzielonych na 3 kategorie
+
+#### Proste 
+- cifar
+- svhn
+- caltech101
+- dtd
+- oxford_flowers102
+- oxford_iiit_pet
+- sun397
+
+#### Wyspecjalizowane
+- resisc45
+- eurosAT
+- patch_camelyon
+- diabetic_retinopathy
+
+#### Ustrukturyzowane
+- clevr_count
+- clevr_dist
+- dsprites_loc
+- dsprites_ori
+- smallnorb_azi
+- smallnorb_ele
+- dmlab
+- kitti
+
+
 ### Bibliografia
 Artykuł Head2Toe + implementacja w kodzie:
 - https://arxiv.org/abs/2201.03529
@@ -70,3 +99,6 @@ Artykuł Head2Toe + implementacja w kodzie:
 
 "A comprehensive survey on transfer learning (2020)":
 - https://arxiv.org/abs/1911.02685
+
+vtab1k-pytorch
+- https://github.com/BenediktAlkin/vtab1k-pytorch
