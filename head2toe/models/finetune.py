@@ -20,6 +20,7 @@ class Finetune(nn.Module):
     def __init__(self, config: ConfigDict, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._backbone_config: ConfigDict = config.backbone
+        self._model_config: ConfigDict = config
         # TODO: add ability to work on multiple GPUs here?
         self._GPU_setup(config)
         self._load_backbone()
@@ -51,12 +52,6 @@ class Finetune(nn.Module):
         self.preprocess = weights.transforms()
         self.model: nn.Module = model
         self.backbone_name = name
-
-    def _get_learning_config(self, dataset_config: ConfigDict) -> ConfigDict:
-        """
-        Gets appropriate learning config for our backbone from generic dataset config.
-        """
-        return dataset_config.learning_params.model_params
 
     def _create_head_layers(
         self,
@@ -159,14 +154,13 @@ class Finetune(nn.Module):
 
     def _train_step(
         self,
-        data: tuple[torch.Tensor],
+        data: tuple[torch.Tensor, torch.Tensor],
         optimizer: torch.optim.Optimizer,
         accuracy_fn: Callable,
         regularization_fn: Callable,
         loss_fn=torch.nn.CrossEntropyLoss(),
     ) -> tuple[float, float]:
         X, y = data
-        # TODO: These should be put to device as part of their transform during their dataset's creation
         X = X.to(self.device)
         y = y.to(self.device)
 
@@ -194,7 +188,7 @@ class Finetune(nn.Module):
         if not accuracy_fn:
             # TODO: this should be changed to reflect size of final layer?
             accuracy_fn = Accuracy(
-                "multiclass", num_classes=len(dataloader.dataset.classes)
+                "multiclass", num_classes=len(self.dataset_config.output_size)
             ).to(self.device)
 
         with torch.inference_mode():

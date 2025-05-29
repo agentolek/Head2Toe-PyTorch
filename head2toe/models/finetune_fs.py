@@ -47,7 +47,7 @@ class FinetuneFS(Finetune):
         return coef * penalty
 
     def _train_feature_selection(self) -> None:
-        learning_config = self._get_learning_config(self.dataset_config)
+        learning_config = self.dataset_config.learning_params
 
         optimizer = self._setup_optimizer(
             optim_name="sgd", lr=learning_config.model_params.learning_rate
@@ -289,8 +289,8 @@ class FinetuneFS(Finetune):
                 size=(
                     self.dataset_config.learning_params.train_batch_size,
                     3,
-                    self._backbone_config.input_size,
-                    self._backbone_config.input_size,
+                    self._model_config.input_size,
+                    self._model_config.input_size,
                 )
             )
         )

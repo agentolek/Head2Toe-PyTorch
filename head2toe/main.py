@@ -15,9 +15,9 @@ if __name__ == "__main__":
     model_config = RESNET50LINEARCONFIG
     # model_config = VIT16BLINEARCONFIG
     # just change this to Finetune/FinetuneFS to choose model
-    model = Finetune(model_config)
+    model = FinetuneFS(model_config)
 
-    data_config = get_config("caltech101", "resnet50")
+    data_config = get_config("cifar", "resnet50")
 
     train_dataloader, test_dataloader = input_pipeline(
         data_config=data_config,
