@@ -8,5 +8,6 @@ RESNET50LINEARCONFIG = ConfigDict(
         "backbone": ConfigDict({"name": "resnet50", "frozen": True}),
         "model_name": "finetune",
         "device": _my_device,
+        "input_size": 240,
     }
 )

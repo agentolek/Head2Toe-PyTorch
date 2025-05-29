@@ -14,11 +14,10 @@ device = "cuda" if torch.cuda.is_available() else "cpu"
 if __name__ == "__main__":
     model_config = RESNET50LINEARCONFIG
     # model_config = VIT16BLINEARCONFIG
-    # just change this to "Finetune" in order to run the base model
-    model = FinetuneFS(model_config)
+    # just change this to Finetune/FinetuneFS to choose model
+    model = Finetune(model_config)
 
-    data_config = get_config("flowers102", "resnet50")
-    print(data_config)
+    data_config = get_config("caltech101", "resnet50")
 
     train_dataloader, test_dataloader = input_pipeline(
         data_config=data_config,

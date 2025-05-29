@@ -289,8 +289,8 @@ class FinetuneFS(Finetune):
                 size=(
                     self.dataset_config.learning_params.train_batch_size,
                     3,
-                    self.dataset_config.input_size,
-                    self.dataset_config.input_size,
+                    self._backbone_config.input_size,
+                    self._backbone_config.input_size,
                 )
             )
         )

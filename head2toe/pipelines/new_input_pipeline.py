@@ -71,9 +71,7 @@ def get_dataset(
 class VTABDataset(Dataset):
     def __init__(self, dataset_name, samples, root_dir="data", transform=None):
         self.dataset_name = dataset_name
-        self.root_dir = os.path.join(
-            root_dir, "vtab-1k", dataset_name, "images", "test"
-        )
+        self.root_dir = os.path.join(root_dir, "vtab-1k", dataset_name)
         self.transform = transform
         self.samples = samples
 
