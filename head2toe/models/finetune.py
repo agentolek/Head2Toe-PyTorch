@@ -6,25 +6,9 @@ from torchmetrics import Accuracy
 from tqdm.auto import tqdm
 import functools
 from typing import Callable
-import torchinfo
 
 # we're going to be doing ONE model for ONE backbone, only storing (???) multiple classifier heads.
 VALID_OUTPUT_HEAD_TYPES = {"nohidden", "frozen", "trainable"}
-
-
-def display_params_fancy(model, input_size):
-    torchinfo.summary(
-        model,
-        input_size=(
-            1,
-            3,
-            input_size,
-            input_size,
-        ),
-        col_names=["input_size", "output_size", "num_params", "trainable"],
-        col_width=20,
-        row_settings=["var_names"],
-    )
 
 
 class Finetune(nn.Module):
@@ -35,20 +19,20 @@ class Finetune(nn.Module):
 
     def __init__(self, config: ConfigDict, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
-        self._backbone_config = config.backbone
+        self._backbone_config: ConfigDict = config.backbone
         # TODO: add ability to work on multiple GPUs here?
         self._GPU_setup(config)
         self._load_backbone()
 
     def _GPU_setup(self, config: ConfigDict) -> None:
         # TODO: add legitimate code here to support multi-GPU processing
-        self.device = config.device
+        self.device: str = config.device
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.model(x)
 
     def _load_backbone(self) -> None:
-        name = self._backbone_config.name
+        name: str = self._backbone_config.name
 
         if name == "resnet50":
             weights = torchvision.models.ResNet50_Weights.DEFAULT
@@ -74,12 +58,49 @@ class Finetune(nn.Module):
         """
         return dataset_config.learning_params.get(self._backbone_config.name)
 
+    def _create_head_layers(
+        self,
+        layer_type: str,
+        in_feature_size: int,
+        output_size: int,
+        hidden_layer_size: int = None,
+        *args,
+        **kwargs,
+    ) -> nn.Sequential:
+        """
+        Based on the information given as well as the model's backbone,
+        creates a custom linear classifier which fits the given parameters.
+        """
+        if layer_type == "nohidden":
+            head = nn.Sequential(
+                nn.Linear(
+                    in_features=in_feature_size,
+                    out_features=output_size,
+                    device=self.device,
+                )
+            ).requires_grad_()
+        else:  # if frozen/trainable
+            head = nn.Sequential(
+                nn.Linear(
+                    in_features=in_feature_size,
+                    out_features=int(hidden_layer_size),
+                    device=self.device,
+                ).requires_grad_(layer_type == "trainable"),
+                nn.ReLU(),
+                nn.Linear(
+                    in_features=int(hidden_layer_size),
+                    out_features=output_size,
+                    device=self.device,
+                ).requires_grad_(),
+            )
+        # TODO: might need a .to(device)
+        return head
+
     def _setup_head(self, dataset_config: ConfigDict) -> None:
         """
         Changes the model's head inplace in order to suit the dataset being processed.
         Also takes into consideration the output_head_type/output_head_zeroinit args.
 
-        TODO: maybe add storing heads to this method?
         TODO: this will throw out random errors if given a string with no hidden size when it's needed
         """
         extra_layer_info = dataset_config.output_head_type.split("_")
@@ -93,28 +114,14 @@ class Finetune(nn.Module):
         elif self.backbone_name == "vitB16":
             in_feature_size = 768
 
-        if extra_layer_info[0] == "nohidden":
-            head = nn.Sequential(
-                nn.Linear(
-                    in_features=in_feature_size,
-                    out_features=dataset_config.output_size,
-                    device=self.device,
-                )
-            ).requires_grad_()
-        else:  # if frozen/trainable
-            head = nn.Sequential(
-                nn.Linear(
-                    in_features=in_feature_size,
-                    out_features=int(extra_layer_info[1]),
-                    device=self.device,
-                ).requires_grad_(extra_layer_info[0] == "trainable"),
-                nn.ReLU(),
-                nn.Linear(
-                    in_features=int(extra_layer_info[1]),
-                    out_features=dataset_config.output_size,
-                    device=self.device,
-                ).requires_grad_(),
-            )
+        head = self._create_head_layers(
+            layer_type=extra_layer_info[0],
+            in_feature_size=in_feature_size,
+            output_size=dataset_config.output_size,
+            hidden_layer_size=(
+                extra_layer_info[1] if len(extra_layer_info) >= 2 else None
+            ),
+        )
 
         if dataset_config.output_head_zeroinit:
             # not sure if this makes sense, but this is how the og authors did it
@@ -125,32 +132,29 @@ class Finetune(nn.Module):
         elif self._backbone_config.name == "vitB16":
             self.model.heads = head
 
-        display_params_fancy(self.model, input_size=dataset_config.input_size)
-
-    def _setup_optimizer(self, learning_config: ConfigDict) -> torch.optim.Optimizer:
-        learning_rate = learning_config.learning_rate
-
-        optimizer = learning_config.optimizer
-        if optimizer == "adam":
-            optimizer = torch.optim.Adam(self.model.parameters(), lr=learning_rate)
-        elif optimizer == "sgd":
-            optimizer = torch.optim.SGD(self.model.parameters(), lr=learning_rate)
+    def _setup_optimizer(self, optim_name: str, lr: float) -> torch.optim.Optimizer:
+        if optim_name == "adam":
+            optimizer = torch.optim.Adam(self.parameters(), lr=lr)
+        elif optim_name == "sgd":
+            optimizer = torch.optim.SGD(self.parameters(), lr=lr)
         else:
             raise NotImplementedError(
-                f"Optimizer with name: {optimizer} is not recognized!"
+                f"Optimizer with name: {optim_name} is not recognized!"
             )
         return optimizer
 
-    def _calc_regularization(self, l1_lambda: float, l2_lambda: float) -> float:
+    def _calc_regularization(self, l1_lambda: float, l2_lambda: float) -> torch.Tensor:
         """
         Calculates both l1 and l2 regularization for all trainable parameters.
         """
-        l1_norm: float = 0
-        l2_norm: float = 0
-        for param in self.model.parameters():
-            if param.requires_grad:
-                l1_norm += torch.sum(param.abs())
-                l2_norm += torch.sum(param.abs() ** 2)
+        l1_norm: torch.Tensor = torch.Tensor([0])
+        l2_norm: torch.Tensor = torch.Tensor([0])
+        # if this isn't calculated with disabled autograd then it breaks???
+        with torch.inference_mode():
+            for param in self.parameters():
+                if param.requires_grad:
+                    l1_norm = l1_norm + torch.sum(torch.abs(param))
+                    l2_norm = l2_norm + torch.sqrt(torch.sum(torch.abs(param) ** 2))
         return l1_lambda * l1_norm + l2_lambda * l2_norm
 
     def _train_step(
@@ -161,7 +165,6 @@ class Finetune(nn.Module):
         regularization_fn: Callable,
         loss_fn=torch.nn.CrossEntropyLoss(),
     ) -> tuple[float, float]:
-        # TODO: (and complete above type hints)
         X, y = data
         # TODO: These should be put to device as part of their transform during their dataset's creation
         X = X.to(self.device)
@@ -169,7 +172,7 @@ class Finetune(nn.Module):
 
         y_logits: torch.Tensor = self.forward(X)
         y_preds = y_logits.argmax(dim=1)
-        loss = loss_fn(y_logits, y) + regularization_fn()
+        loss = loss_fn(y_logits, y) + regularization_fn().item()
         accuracy = accuracy_fn(y_preds, y)
 
         optimizer.zero_grad()
@@ -189,6 +192,7 @@ class Finetune(nn.Module):
         running_loss = 0
         running_acc = 0
         if not accuracy_fn:
+            # TODO: this should be changed to reflect size of final layer?
             accuracy_fn = Accuracy(
                 "multiclass", num_classes=len(dataloader.dataset.classes)
             ).to(self.device)
@@ -222,10 +226,18 @@ class Finetune(nn.Module):
 
         ATM, we assume that the Dataloader contains already prepared data!!!
         """
+
+        # TODO: please remove these 3 lines
+        self.support_dataloader = support_dataloader
+        self.dataset_config = dataset_config
+        self.query_dataloader = query_dataloader
+
         self._setup_head(dataset_config)
         learning_config = self._get_learning_config(dataset_config)
 
-        optimizer = self._setup_optimizer(learning_config)
+        optimizer = self._setup_optimizer(
+            optim_name=learning_config.optimizer, lr=learning_config.learning_rate
+        )
         if learning_config.use_cosine_decay:
             # TODO: this might not work the same as in the paper, where they use:
             # learning_rate = tf.keras.experimental.CosineDecay(
@@ -234,10 +246,10 @@ class Finetune(nn.Module):
             scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(
                 optimizer, T_max=learning_config.learning_rate
             )
+        else:
+            scheduler = None
 
-        self.model.to(
-            self.device
-        )  # This might not be necessary, but is here just in case
+        self.to(self.device)  # This might not be necessary, but is here just in case
 
         step_count = 0
         accuracy_fn = Accuracy("multiclass", num_classes=dataset_config.output_size).to(
@@ -252,8 +264,8 @@ class Finetune(nn.Module):
         pbar = tqdm(total=learning_config.training_steps + 1)
         while step_count < learning_config.training_steps:
             running_loss, running_acc = 0, 0
+            self.train()
             for _, data in enumerate(support_dataloader):
-                self.train()
                 loss, acc = self._train_step(
                     data=data,
                     optimizer=optimizer,

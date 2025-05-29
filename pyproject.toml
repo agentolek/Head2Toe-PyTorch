@@ -13,4 +13,9 @@ dependencies = [
     "torchinfo>=1.8.0",
     "torchmetrics>=1.7.1",
     "torchvision>=0.21.0",
+    "scikit-learn>=1.0.0",
+    "torchviz>=0.0.3",
 ]
+
+[tool.black]
+line-length = 99
