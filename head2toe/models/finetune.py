@@ -6,6 +6,7 @@ from torchmetrics import Accuracy
 from tqdm.auto import tqdm
 import functools
 from typing import Callable
+import datetime
 
 # we're going to be doing ONE model for ONE backbone, only storing (???) multiple classifier heads.
 VALID_OUTPUT_HEAD_TYPES = {"nohidden", "frozen", "trainable"}
@@ -205,8 +206,10 @@ class Finetune(nn.Module):
         avg_acc = running_acc / len(dataloader.dataset)
         return (avg_loss, avg_acc)
 
-    def _log_results(self, steps: int, loss: float, acc: float) -> None:
+    def _log_results(self, steps: int, loss: float, acc: float, logfile:str) -> None:
         print(f"Steps taken: {steps} Avg loss: {loss:.4f} Avg acc: {acc:.4f}")
+        with open(logfile, "a") as f:
+            f.write(f"{datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S')} Step:{steps} Loss:{loss:.4f} Accuracy:F{acc:.4f}\n")
 
     def finetune_optimize(
         self,
@@ -225,6 +228,7 @@ class Finetune(nn.Module):
 
         self._setup_head(dataset_config)
         learning_config = dataset_config.learning_params
+        logfile = f"{dataset_config.dataset_name}_{self.backbone_name}_{self.__class__.__qualname__}.txt"
 
         optimizer = self._setup_optimizer(
             optim_name=learning_config.optimizer,
@@ -272,6 +276,7 @@ class Finetune(nn.Module):
                         step_count,
                         running_loss / data_samples,
                         running_acc / data_samples,
+                        logfile,
                     )
                 if step_count >= learning_config.model_params.training_steps:
                     break
