@@ -83,10 +83,10 @@ class FinetuneFS(Finetune):
                 step_count += 1
                 pbar.update(1)
 
-                if step_count >= learning_config.model_params.training_steps:
-                    self._log_results(
-                        step_count, running_loss / step_count, running_acc / step_count
-                    )
+                #if step_count >= learning_config.model_params.training_steps:
+                    #self._log_results(
+                    #    step_count, running_loss / step_count, running_acc / step_count
+                    #)
             if scheduler:
                 scheduler.step()
 
