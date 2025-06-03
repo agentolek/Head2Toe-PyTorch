@@ -7,6 +7,7 @@ import torch.nn as nn
 from torch import Tensor
 import math
 from typing import Callable
+from torchmetrics import Accuracy
 
 
 class FinetuneFS(Finetune):
@@ -58,7 +59,12 @@ class FinetuneFS(Finetune):
         else:
             scheduler = None
 
+        accuracy_fn = Accuracy("multiclass", num_classes=self.dataset_config.output_size).to(
+            self.device
+        )
+
         step_count = 0
+        print("Selecting features...")
         pbar = tqdm(total=learning_config.model_params.training_steps)
         while step_count < learning_config.model_params.training_steps:
             running_loss, running_acc = 0, 0
@@ -68,12 +74,12 @@ class FinetuneFS(Finetune):
                 loss, acc = self._train_step(
                     data=data,
                     optimizer=optimizer,
-                    accuracy_fn=lambda x, y: 0,
                     regularization_fn=lambda: self._calc_group_lrp(
                         coef=learning_config.group_lrp_regularizer_coef,
                         r=learning_config.group_lrp_regularizer_r,
                         p=learning_config.group_lrp_regularizer_p,
                     ),
+                    accuracy_fn=accuracy_fn
                 )
                 running_loss += loss * len(data[0])
                 running_acc += acc * len(data[0])
@@ -82,17 +88,19 @@ class FinetuneFS(Finetune):
                 step_count += 1
                 pbar.update(1)
 
-                if step_count >= learning_config.model_params.training_steps:
-                    self._log_results(
-                        step_count, running_loss / step_count, running_acc / step_count
-                    )
+                if step_count % learning_config.log_freq == 0:
+                    loss = running_loss / data_samples
+                    acc = running_acc / data_samples
+                    self.writer.add_scalar("feature_select loss", loss, step_count)
+                    self.writer.add_scalar("feature_train accuracy", acc, step_count)
             if scheduler:
                 scheduler.step()
 
-            avg_loss = running_loss / data_samples
-            print(f"Steps taken: {step_count} Avg loss: {avg_loss:.4f}")
-
         pbar.close()
+        avg_loss = running_loss / data_samples
+        avg_acc = running_acc / data_samples
+        print(f"Steps taken: {step_count} Avg loss: {avg_loss:.4f} Avg acc: {avg_acc:.4f}")
+
 
     def _compute_relevance_scores(self) -> Tensor:
         # TODO - potentially add other methods of feature selection
@@ -292,7 +300,8 @@ class FinetuneFS(Finetune):
                     3,
                     self._model_config.input_size,
                     self._model_config.input_size,
-                )
+                ),
+                device=self.device
             )
         )
         self.setup_done = True

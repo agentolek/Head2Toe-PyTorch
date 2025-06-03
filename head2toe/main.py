@@ -88,7 +88,7 @@ if __name__ == "__main__":
     )
 
     log_fn = (
-        f"{args.dataset}_{args.backbone}_{model.__class__.__qualname__.lower()}.txt"
+        f"{args.dataset}_{args.backbone}_{model.__class__.__qualname__.lower()}"
     )
     writer = SummaryWriter("runs/" + log_fn)
 
@@ -100,6 +100,6 @@ if __name__ == "__main__":
     )
     accuracy_fn = Accuracy("multiclass", num_classes=data_config.output_size).to(device)
 
+    print(f"running final eval...")
     avg_loss, avg_acc = model.eval_model(test_dataloader, accuracy_fn=accuracy_fn)
-
-    print(f"Loss on test: {avg_loss:.2f}\n Acc on test: {avg_acc:.2f}")
+    print(f"Loss on test: {avg_loss:.2f} Acc on test: {avg_acc:.2f}")

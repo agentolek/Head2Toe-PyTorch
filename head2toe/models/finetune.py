@@ -228,6 +228,7 @@ class Finetune(nn.Module):
 
         self.support_dataloader = support_dataloader
         self.dataset_config = dataset_config
+        self.writer = writer
 
         self._setup_head(dataset_config)
         learning_config = dataset_config.learning_params
@@ -255,6 +256,7 @@ class Finetune(nn.Module):
             l2_lambda=learning_config.model_params.l2_regularizer,
         )
 
+        print("Finetuning model...")
         pbar = tqdm(total=learning_config.model_params.training_steps)
         while step_count < learning_config.model_params.training_steps:
             running_loss, running_acc = 0, 0
@@ -288,3 +290,6 @@ class Finetune(nn.Module):
                 scheduler.step()
 
         pbar.close()
+        avg_loss = running_loss / data_samples
+        avg_acc = running_acc / data_samples
+        print(f"Steps taken: {step_count} Avg loss: {avg_loss:.4f} Avg acc: {avg_acc:.4f}")
