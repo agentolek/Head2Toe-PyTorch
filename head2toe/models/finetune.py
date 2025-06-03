@@ -186,7 +186,7 @@ class Finetune(nn.Module):
         running_acc = 0
         if not accuracy_fn:
             accuracy_fn = Accuracy(
-                "multiclass", num_classes=len(self.dataset_config.output_size)
+                "multiclass", num_classes=self.dataset_config.output_size
             ).to(self.device)
 
         with torch.inference_mode():
@@ -209,7 +209,6 @@ class Finetune(nn.Module):
     def _log_results(
         self, steps: int, loss: float, acc: float, logfile: TextIO | None
     ) -> None:
-        print(f"Steps taken: {steps} Avg loss: {loss:.4f} Avg acc: {acc:.4f}")
         if logfile is not None:
             logfile.write(
                 f"{datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S')} Step:{steps} Loss:{loss:.6f} Accuracy: {acc:.6f}\n"
@@ -274,10 +273,16 @@ class Finetune(nn.Module):
                 step_count += 1
                 pbar.update(1)
                 if step_count % learning_config.log_freq == 0:
+                    print(f"Data samples {data_samples}")
+                    loss = running_loss / data_samples
+                    acc = running_acc / data_samples
+                    print(f"Train data - Steps taken: {step_count} Avg loss: {loss:.4f} Avg acc: {acc:.4f}")
+                    loss, acc = self.eval_model(query_dataloader)
+                    print(f"Test data - Steps taken: {step_count} Avg loss: {loss:.4f} Avg acc: {acc:.4f}")
                     self._log_results(
                         step_count,
-                        running_loss / data_samples,
-                        running_acc / data_samples,
+                        loss,
+                        acc,
                         logfile=logfile,
                     )
                 if step_count >= learning_config.model_params.training_steps:
