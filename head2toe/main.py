@@ -87,9 +87,7 @@ if __name__ == "__main__":
         transform=model.preprocess,
     )
 
-    log_fn = (
-        f"{args.dataset}_{args.backbone}_{model.__class__.__qualname__.lower()}"
-    )
+    log_fn = f"{args.dataset}_{args.backbone}_{model.__class__.__qualname__.lower()}"
     writer = SummaryWriter("runs/" + log_fn)
 
     model.finetune_optimize(
