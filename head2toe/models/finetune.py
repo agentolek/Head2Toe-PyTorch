@@ -7,6 +7,7 @@ from tqdm.auto import tqdm
 import functools
 from typing import Callable, TextIO
 import datetime
+from torch.utils.tensorboard.writer import SummaryWriter
 
 # we're going to be doing ONE model for ONE backbone, only storing (???) multiple classifier heads.
 VALID_OUTPUT_HEAD_TYPES = {"nohidden", "frozen", "trainable"}
@@ -219,7 +220,7 @@ class Finetune(nn.Module):
         support_dataloader: torch.utils.data.DataLoader,
         dataset_config: ConfigDict,
         query_dataloader: torch.utils.data.DataLoader,
-        logfile: TextIO | None = None,
+        writer: SummaryWriter,
     ) -> None:
         """
         Method to tune model by retraining its linear classifier head.
@@ -272,19 +273,15 @@ class Finetune(nn.Module):
 
                 step_count += 1
                 pbar.update(1)
+
                 if step_count % learning_config.log_freq == 0:
-                    print(f"Data samples {data_samples}")
                     loss = running_loss / data_samples
                     acc = running_acc / data_samples
-                    print(f"Train data - Steps taken: {step_count} Avg loss: {loss:.4f} Avg acc: {acc:.4f}")
+                    writer.add_scalar("training loss", loss, step_count)
+                    writer.add_scalar("training accuracy", acc, step_count)
                     loss, acc = self.eval_model(query_dataloader)
-                    print(f"Test data - Steps taken: {step_count} Avg loss: {loss:.4f} Avg acc: {acc:.4f}")
-                    self._log_results(
-                        step_count,
-                        loss,
-                        acc,
-                        logfile=logfile,
-                    )
+                    writer.add_scalar("test accuracy", acc, step_count)
+                    writer.add_scalar("test loss", loss, step_count)
                 if step_count >= learning_config.model_params.training_steps:
                     break
             if scheduler:

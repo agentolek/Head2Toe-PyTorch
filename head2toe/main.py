@@ -9,6 +9,8 @@ from torchmetrics import Accuracy
 import torch
 import argparse
 import sys
+from torch.utils.tensorboard.writer import SummaryWriter
+
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
 
@@ -84,21 +86,20 @@ if __name__ == "__main__":
         data_config=data_config,
         transform=model.preprocess,
     )
+
     log_fn = (
         f"{args.dataset}_{args.backbone}_{model.__class__.__qualname__.lower()}.txt"
     )
-    with open(log_fn, "w") as logfile:
-        model.finetune_optimize(
-            dataset_config=data_config,
-            support_dataloader=train_dataloader,
-            query_dataloader=test_dataloader,
-            logfile=logfile,
-        )
-        accuracy_fn = Accuracy("multiclass", num_classes=data_config.output_size).to(
-            device
-        )
+    writer = SummaryWriter("runs/" + log_fn)
 
-        avg_loss, avg_acc = model.eval_model(test_dataloader, accuracy_fn=accuracy_fn)
+    model.finetune_optimize(
+        dataset_config=data_config,
+        support_dataloader=train_dataloader,
+        query_dataloader=test_dataloader,
+        writer=writer,
+    )
+    accuracy_fn = Accuracy("multiclass", num_classes=data_config.output_size).to(device)
 
-        print(f"Loss on test: {avg_loss:.2f}\n Acc on test: {avg_acc:.2f}")
-        logfile.write(f"Loss on test: {avg_loss:.2f}\nAcc on test: {avg_acc:.2f}\n\n")
+    avg_loss, avg_acc = model.eval_model(test_dataloader, accuracy_fn=accuracy_fn)
+
+    print(f"Loss on test: {avg_loss:.2f}\n Acc on test: {avg_acc:.2f}")
