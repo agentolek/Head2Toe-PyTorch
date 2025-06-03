@@ -5,6 +5,7 @@ data
 # debug computation graphs and others
 *.gv*
 debug
+logs
 
 
 # vscode
