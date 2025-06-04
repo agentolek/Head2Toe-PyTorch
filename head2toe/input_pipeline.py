@@ -7,8 +7,14 @@ from PIL import Image
 
 
 def input_pipeline(data_config, transform, root_dir="./data"):
+    """
+    :param data_config:
+    :param transform:
+    :param root_dir:
+    :return:
+    """
     root = Path(root_dir)
-    if not root.exists():
+    if not root.exists() or not any(root.iterdir()):
         download_datasets()
 
     train_samples, eval_samples = get_dataset(data_config.dataset_name, root=root_dir)
