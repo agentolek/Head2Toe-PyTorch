@@ -1,7 +1,27 @@
 from ml_collections import ConfigDict
 
 
-output_size = 397
+CONFIG = ConfigDict(
+    {
+        "dataset": "sun397",
+        "output_head_type": "nohidden",  # valid values: nohidden, frozen_XXX, trainable_XXX, where XXX is the size of the hidden layer
+        "output_head_zeroinit": False,
+        "output_size": 397,
+        "learning_params": ConfigDict(
+            {
+                "optimizer": "adam",
+                "train_batch_size": 32,
+                "eval_batch_size": 50,
+                "log_freq": None,
+                "group_lrp_regularizer_coef": 1e-4,
+                "group_lrp_regularizer_r": 2.0,
+                "group_lrp_regularizer_p": 1.0,
+                "use_cosine_decay": True,
+                "model_params": None,
+            }
+        ),
+    }
+)
 
 resnet50 = ConfigDict(
     {

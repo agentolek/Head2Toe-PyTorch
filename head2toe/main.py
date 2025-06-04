@@ -1,10 +1,10 @@
-from configs_eval.config_utils import get_config
-from configs_eval.models.resnet_linear import RESNET50LINEARCONFIG
-from configs_eval.models.vitB16_linear import VIT16BLINEARCONFIG
+from head2toe.configs_eval.config_utils import get_config
+from head2toe.configs_eval.models.resnet_linear import RESNET50LINEARCONFIG
+from head2toe.configs_eval.models.vitB16_linear import VIT16BLINEARCONFIG
 
-from models.finetune import Finetune
-from models.finetune_fs import FinetuneFS
-from pipelines.new_input_pipeline import input_pipeline
+from head2toe.models.finetune import Finetune
+from head2toe.models.finetune_fs import FinetuneFS
+from head2toe.pipelines.new_input_pipeline import input_pipeline
 from torchmetrics import Accuracy
 import torch
 import argparse
