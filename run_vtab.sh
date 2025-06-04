@@ -37,7 +37,7 @@ for dataset in "${datasets[@]}"; do
     for model in "${models[@]}"; do
         for backbone in "${backbones[@]}"; do
             echo "Running with dataset=$dataset, model=$model, backbone=$backbone"
-            python3 ./head2toe/main.py --dataset "$dataset" --backbone "$backbone" --model "$model"
+            python3 -m head2toe.main --dataset "$dataset" --backbone "$backbone" --model "$model"
         done
     done
 done
