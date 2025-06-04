@@ -11,13 +11,13 @@ def input_pipeline(data_config, transform, root_dir="./data"):
     if not root.exists():
         download_datasets()
 
-    train_samples, eval_samples = get_dataset(data_config.dataset_name, root=root_dir)
+    train_samples, eval_samples = get_dataset(data_config.dataset, root=root_dir)
 
     wrapped_train_data = VTABDataset(
-        data_config.dataset_name, train_samples, root_dir=root_dir, transform=transform
+        data_config.dataset, train_samples, root_dir=root_dir, transform=transform
     )
     wrapped_eval_data = VTABDataset(
-        data_config.dataset_name, eval_samples, root_dir=root_dir, transform=transform
+        data_config.dataset, eval_samples, root_dir=root_dir, transform=transform
     )
 
     train_loader = DataLoader(

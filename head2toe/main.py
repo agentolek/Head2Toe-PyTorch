@@ -98,9 +98,9 @@ if __name__ == "__main__":
     )
     accuracy_fn = Accuracy("multiclass", num_classes=data_config.output_size).to(device)
 
-    print(f"running final eval...")
+    print("Running final eval...")
     avg_loss, avg_acc = model.eval_model(test_dataloader, accuracy_fn=accuracy_fn)
     print(f"Loss on test: {avg_loss:.2f} Acc on test: {avg_acc:.2f}")
     with open("results.txt", "a") as f:
-        f.write(log_fn + '\n')
+        f.write(log_fn + "\n")
         f.write(f"Loss on test: {avg_loss:.2f} Acc on test: {avg_acc:.2f}\n")

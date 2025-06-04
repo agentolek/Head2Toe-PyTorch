@@ -1,13 +1,13 @@
 from __future__ import annotations
-from models.finetune import Finetune
+from head2toe.models.finetune import Finetune
 from ml_collections import ConfigDict
 import torch
-from tqdm.auto import tqdm
 import torch.nn as nn
 from torch import Tensor
 import math
 from typing import Callable
 from torchmetrics import Accuracy
+import functools
 
 
 class FinetuneFS(Finetune):
@@ -43,7 +43,7 @@ class FinetuneFS(Finetune):
         else:
             inner = x.norm(p=r, dim=axis)
             penalty = inner.norm(p=p)
-        self.writer.add_scalar("group LRP value", coef*penalty)
+        self.writer.add_scalar("group LRP value", coef * penalty)
         return coef * penalty
 
     def _train_feature_selection(self) -> None:
@@ -59,48 +59,24 @@ class FinetuneFS(Finetune):
         else:
             scheduler = None
 
-        accuracy_fn = Accuracy("multiclass", num_classes=self.dataset_config.output_size).to(
-            self.device
+        accuracy_fn = Accuracy(
+            "multiclass", num_classes=self.dataset_config.output_size
+        ).to(self.device)
+
+        regularization_fn = functools.partial(
+            self._calc_group_lrp,
+            coef=learning_config.group_lrp_regularizer_coef,
+            r=learning_config.group_lrp_regularizer_r,
+            p=learning_config.group_lrp_regularizer_p,
         )
 
-        step_count = 0
-        print("Selecting features...")
-        pbar = tqdm(total=learning_config.model_params.training_steps)
-        while step_count < learning_config.model_params.training_steps:
-            running_loss, running_acc = 0, 0
-            data_samples = 0
-            self.train()
-            for _, data in enumerate(self.support_dataloader):
-                loss, acc = self._train_step(
-                    data=data,
-                    optimizer=optimizer,
-                    regularization_fn=lambda: self._calc_group_lrp(
-                        coef=learning_config.group_lrp_regularizer_coef,
-                        r=learning_config.group_lrp_regularizer_r,
-                        p=learning_config.group_lrp_regularizer_p,
-                    ),
-                    accuracy_fn=accuracy_fn
-                )
-                running_loss += loss * len(data[0])
-                running_acc += acc * len(data[0])
-                data_samples += len(data[0])
-
-                step_count += 1
-                pbar.update(1)
-
-                if step_count % learning_config.log_freq == 0:
-                    loss = running_loss / data_samples
-                    acc = running_acc / data_samples
-                    self.writer.add_scalar("feature_select loss", loss, step_count)
-                    self.writer.add_scalar("feature_select acc", acc, step_count)
-            if scheduler:
-                scheduler.step()
-
-        pbar.close()
-        avg_loss = running_loss / data_samples
-        avg_acc = running_acc / data_samples
-        print(f"Steps taken: {step_count} Avg loss: {avg_loss:.4f} Avg acc: {avg_acc:.4f}")
-
+        self._train_loop(
+            optimizer=optimizer,
+            regularization_fn=regularization_fn,
+            accuracy_fn=accuracy_fn,
+            scheduler=scheduler,
+            training_name="feature_select",
+        )
 
     def _compute_relevance_scores(self) -> Tensor:
         # TODO - potentially add other methods of feature selection
@@ -301,7 +277,7 @@ class FinetuneFS(Finetune):
                     self._model_config.input_size,
                     self._model_config.input_size,
                 ),
-                device=self.device
+                device=self.device,
             )
         )
         self.setup_done = True

@@ -215,6 +215,60 @@ class Finetune(nn.Module):
                 f"{datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S')} Step:{steps} Loss:{loss:.6f} Accuracy: {acc:.6f}\n"
             )
 
+    def _train_loop(
+        self,
+        optimizer: torch.optim.Optimizer,
+        accuracy_fn: Callable,
+        regularization_fn: Callable,
+        test_dataloader: torch.utils.data.DataLoader | None = None,
+        scheduler: torch.optim.lr_scheduler.LRScheduler | None = None,
+        training_name: str = "training",
+        test_name: str = "test",
+    ) -> None:
+        step_count = 0
+        self.to(self.device)  # This might not be necessary, but is here just in case
+        learning_config = self.dataset_config.learning_params
+
+        pbar = tqdm(total=learning_config.model_params.training_steps)
+        while step_count < learning_config.model_params.training_steps:
+            running_loss, running_acc = 0, 0
+            self.train()
+            data_samples = 0
+            for _, data in enumerate(self.support_dataloader):
+                loss, acc = self._train_step(
+                    data=data,
+                    optimizer=optimizer,
+                    accuracy_fn=accuracy_fn,
+                    regularization_fn=regularization_fn,
+                )
+                running_loss += loss * len(data[0])
+                running_acc += acc * len(data[0])
+                data_samples += len(data[0])
+
+                step_count += 1
+                pbar.update(1)
+
+                if step_count % learning_config.log_freq == 0:
+                    loss = running_loss / data_samples
+                    acc = running_acc / data_samples
+                    self.writer.add_scalar(f"{training_name} loss", loss, step_count)
+                    self.writer.add_scalar(f"{training_name} accuracy", acc, step_count)
+                    if test_dataloader is not None:
+                        loss, acc = self.eval_model(test_dataloader)
+                        self.writer.add_scalar(f"{test_name} accuracy", acc, step_count)
+                        self.writer.add_scalar(f"{test_name} loss", loss, step_count)
+                if step_count >= learning_config.model_params.training_steps:
+                    break
+            if scheduler is not None:
+                scheduler.step()
+
+        pbar.close()
+        avg_loss = running_loss / data_samples
+        avg_acc = running_acc / data_samples
+        print(
+            f"Steps taken: {step_count} Avg loss: {avg_loss:.4f} Avg acc: {avg_acc:.4f}"
+        )
+
     def finetune_optimize(
         self,
         support_dataloader: torch.utils.data.DataLoader,
@@ -244,9 +298,6 @@ class Finetune(nn.Module):
         else:
             scheduler = None
 
-        self.to(self.device)  # This might not be necessary, but is here just in case
-
-        step_count = 0
         accuracy_fn = Accuracy("multiclass", num_classes=dataset_config.output_size).to(
             self.device
         )
@@ -257,39 +308,11 @@ class Finetune(nn.Module):
         )
 
         print("Finetuning model...")
-        pbar = tqdm(total=learning_config.model_params.training_steps)
-        while step_count < learning_config.model_params.training_steps:
-            running_loss, running_acc = 0, 0
-            self.train()
-            data_samples = 0
-            for _, data in enumerate(support_dataloader):
-                loss, acc = self._train_step(
-                    data=data,
-                    optimizer=optimizer,
-                    accuracy_fn=accuracy_fn,
-                    regularization_fn=regularization_fn,
-                )
-                running_loss += loss * len(data[0])
-                running_acc += acc * len(data[0])
-                data_samples += len(data[0])
 
-                step_count += 1
-                pbar.update(1)
-
-                if step_count % learning_config.log_freq == 0:
-                    loss = running_loss / data_samples
-                    acc = running_acc / data_samples
-                    writer.add_scalar("training loss", loss, step_count)
-                    writer.add_scalar("training accuracy", acc, step_count)
-                    loss, acc = self.eval_model(query_dataloader)
-                    writer.add_scalar("test accuracy", acc, step_count)
-                    writer.add_scalar("test loss", loss, step_count)
-                if step_count >= learning_config.model_params.training_steps:
-                    break
-            if scheduler:
-                scheduler.step()
-
-        pbar.close()
-        avg_loss = running_loss / data_samples
-        avg_acc = running_acc / data_samples
-        print(f"Steps taken: {step_count} Avg loss: {avg_loss:.4f} Avg acc: {avg_acc:.4f}")
+        self._train_loop(
+            optimizer=optimizer,
+            test_dataloader=query_dataloader,
+            regularization_fn=regularization_fn,
+            accuracy_fn=accuracy_fn,
+            scheduler=scheduler,
+        )
