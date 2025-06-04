@@ -1,4 +1,4 @@
-#!bin/bash
+#!/bin/bash
 
 if command -v uv >/dev/null 2>&1
 then
@@ -12,5 +12,3 @@ else
     source .venv/bin/activate
     pip install -r requirements.txt
 fi
-
-./run_vtab.sh
