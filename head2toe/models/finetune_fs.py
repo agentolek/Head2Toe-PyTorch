@@ -38,12 +38,12 @@ class FinetuneFS(Finetune):
                     f"{size_along_axis} (got {sum(self.group_sizes)})"
                 )
             splits = torch.split(x, self.group_sizes, dim=axis)
-            # if the below two lines work, this whole shebang works
             group_norms = [g.reshape(-1).norm(p=r) for g in splits]
             penalty = torch.stack(group_norms).norm(p=p)
         else:
             inner = x.norm(p=r, dim=axis)
             penalty = inner.norm(p=p)
+        self.writer.add_scalar("group LRP value", coef*penalty)
         return coef * penalty
 
     def _train_feature_selection(self) -> None:
@@ -92,7 +92,7 @@ class FinetuneFS(Finetune):
                     loss = running_loss / data_samples
                     acc = running_acc / data_samples
                     self.writer.add_scalar("feature_select loss", loss, step_count)
-                    self.writer.add_scalar("feature_train accuracy", acc, step_count)
+                    self.writer.add_scalar("feature_select acc", acc, step_count)
             if scheduler:
                 scheduler.step()
 
