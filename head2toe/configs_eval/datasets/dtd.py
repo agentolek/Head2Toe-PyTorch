@@ -12,7 +12,7 @@ CONFIG = ConfigDict(
                 "optimizer": "adam",
                 "train_batch_size": 32,
                 "eval_batch_size": 50,
-                "log_freq": "auto",
+                "log_freq": None,
                 "group_lrp_regularizer_coef": 1e-4,
                 "group_lrp_regularizer_r": 2.0,
                 "group_lrp_regularizer_p": 1.0,
