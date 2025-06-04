@@ -5,7 +5,10 @@ data
 # debug computation graphs and others
 *.gv*
 debug
+
+# information on runs
 runs
+results.txt
 
 
 # vscode

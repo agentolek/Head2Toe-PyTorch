@@ -101,3 +101,6 @@ if __name__ == "__main__":
     print(f"running final eval...")
     avg_loss, avg_acc = model.eval_model(test_dataloader, accuracy_fn=accuracy_fn)
     print(f"Loss on test: {avg_loss:.2f} Acc on test: {avg_acc:.2f}")
+    with open("results.txt", "a") as f:
+        f.write(log_fn + '\n')
+        f.write(f"Loss on test: {avg_loss:.2f} Acc on test: {avg_acc:.2f}\n")

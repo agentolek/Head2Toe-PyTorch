@@ -16,4 +16,5 @@ def get_config(dataset_name, model_name):
         )
 
     config.learning_params.update(model_params=data_config)
+    config.learning_params.update(log_freq=int(0.1 * data_config.training_steps))
     return config
