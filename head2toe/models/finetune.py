@@ -5,8 +5,9 @@ from ml_collections import ConfigDict
 from torchmetrics import Accuracy
 from tqdm.auto import tqdm
 import functools
-from typing import Callable
+from typing import Callable, TextIO
 import datetime
+from torch.utils.tensorboard.writer import SummaryWriter
 
 # we're going to be doing ONE model for ONE backbone, only storing (???) multiple classifier heads.
 VALID_OUTPUT_HEAD_TYPES = {"nohidden", "frozen", "trainable"}
@@ -186,7 +187,7 @@ class Finetune(nn.Module):
         running_acc = 0
         if not accuracy_fn:
             accuracy_fn = Accuracy(
-                "multiclass", num_classes=len(self.dataset_config.output_size)
+                "multiclass", num_classes=self.dataset_config.output_size
             ).to(self.device)
 
         with torch.inference_mode():
@@ -206,29 +207,31 @@ class Finetune(nn.Module):
         avg_acc = running_acc / len(dataloader.dataset)
         return (avg_loss, avg_acc)
 
-    def _log_results(self, steps: int, loss: float, acc: float, logfile:str) -> None:
-        print(f"Steps taken: {steps} Avg loss: {loss:.4f} Avg acc: {acc:.4f}")
-        with open(logfile, "a") as f:
-            f.write(f"{datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S')} Step:{steps} Loss:{loss:.4f} Accuracy:F{acc:.4f}\n")
+    def _log_results(
+        self, steps: int, loss: float, acc: float, logfile: TextIO | None
+    ) -> None:
+        if logfile is not None:
+            logfile.write(
+                f"{datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S')} Step:{steps} Loss:{loss:.6f} Accuracy: {acc:.6f}\n"
+            )
 
     def finetune_optimize(
         self,
         support_dataloader: torch.utils.data.DataLoader,
         dataset_config: ConfigDict,
         query_dataloader: torch.utils.data.DataLoader,
+        writer: SummaryWriter,
     ) -> None:
         """
         Method to tune model by retraining its linear classifier head.
-
-        ATM, we assume that the Dataloader contains already prepared data!!!
         """
 
         self.support_dataloader = support_dataloader
         self.dataset_config = dataset_config
+        self.writer = writer
 
         self._setup_head(dataset_config)
         learning_config = dataset_config.learning_params
-        logfile = f"{dataset_config.dataset_name}_{self.backbone_name}_{self.__class__.__qualname__}.txt"
 
         optimizer = self._setup_optimizer(
             optim_name=learning_config.optimizer,
@@ -253,6 +256,7 @@ class Finetune(nn.Module):
             l2_lambda=learning_config.model_params.l2_regularizer,
         )
 
+        print("Finetuning model...")
         pbar = tqdm(total=learning_config.model_params.training_steps)
         while step_count < learning_config.model_params.training_steps:
             running_loss, running_acc = 0, 0
@@ -271,18 +275,21 @@ class Finetune(nn.Module):
 
                 step_count += 1
                 pbar.update(1)
+
                 if step_count % learning_config.log_freq == 0:
-                    self._log_results(
-                        step_count,
-                        running_loss / data_samples,
-                        running_acc / data_samples,
-                        logfile,
-                    )
-                    eval_loss, eval_acc = self.eval_model(query_dataloader, accuracy_fn)
-                    print(f"Evaluation score Step: {step_count} Loss: {eval_loss:.4f} Accuracy: {eval_acc:.4f}")
+                    loss = running_loss / data_samples
+                    acc = running_acc / data_samples
+                    writer.add_scalar("training loss", loss, step_count)
+                    writer.add_scalar("training accuracy", acc, step_count)
+                    loss, acc = self.eval_model(query_dataloader)
+                    writer.add_scalar("test accuracy", acc, step_count)
+                    writer.add_scalar("test loss", loss, step_count)
                 if step_count >= learning_config.model_params.training_steps:
                     break
             if scheduler:
                 scheduler.step()
 
         pbar.close()
+        avg_loss = running_loss / data_samples
+        avg_acc = running_acc / data_samples
+        print(f"Steps taken: {step_count} Avg loss: {avg_loss:.4f} Avg acc: {avg_acc:.4f}")
