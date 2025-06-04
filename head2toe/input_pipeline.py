@@ -1,21 +1,27 @@
 from pathlib import Path
-from torch.utils.data import Dataset, DataLoader, random_split
+from torch.utils.data import Dataset, DataLoader, random_split, Subset
+from ml_collections import ConfigDict
 import gdown
 import zipfile
 import os
 from PIL import Image
 
 
-def input_pipeline(data_config, transform, root_dir="./data"):
+def input_pipeline(data_config: ConfigDict, transform, root_dir: str = "./data") -> tuple[DataLoader, DataLoader]:
     """
-    :param data_config:
-    :param transform:
-    :param root_dir:
-    :return:
+    Prepare a dataset for training and evaluation.
+
+    Args:
+        data_config (config dict): A dictionary containing the configuration parameters of the dataset.
+        transform: data augmentation for the dataset.
+        root_dir: path to the root folder for the downloaded data
+
+    Returns:
+        Two dataloaders.
     """
     root = Path(root_dir)
     if not root.exists() or not any(root.iterdir()):
-        download_datasets()
+        download_datasets(root_dir)
 
     train_samples, eval_samples = get_dataset(data_config.dataset_name, root=root_dir)
 
@@ -40,7 +46,13 @@ def input_pipeline(data_config, transform, root_dir="./data"):
     return train_loader, eval_loader
 
 
-def download_datasets(root="./data"):
+def download_datasets(root: str = "./data") -> None:
+    """
+    Download the datasets from vtab-1k
+
+    Args:
+        root: path to the root folder for the downloaded data
+    """
     root = Path(root)
 
     root.mkdir(parents=True)
@@ -58,7 +70,18 @@ def get_dataset(
     dataset_name: str,
     split_ratio: tuple[float, float] = (0.8, 0.2),
     root: str = "./data",
-):
+) -> tuple[Subset, Subset]:
+    """
+    Fetch downloaded dataset and split it for training and evaluation.
+
+    Args:
+         dataset_name (str): name of the dataset.
+         split_ratio (tuple[float, float], optional): ratio of splits. Defaults to (0.2, 0.2).
+         root (str, optional): path to the root folder for the downloaded data. Defaults to "./data".
+
+    Returns:
+        Two sets of images and labels.
+    """
     label_file = os.path.join(root, "vtab-1k", dataset_name, "test.txt")
     with open(label_file, "r") as f:
         lines = f.readlines()
@@ -75,6 +98,16 @@ def get_dataset(
 
 
 class VTABDataset(Dataset):
+    """
+    Dataset wrapper for the VTAB datasets
+
+    This class implements lazy data loading into memory and applies transformations when objects get accessed.
+
+    Attributes:
+        dataset_name (str): name of the dataset.
+        root_dir (str): path to the root folder where the downloaded data is stored.
+        transform: data augmentation for the dataset.
+    """
     def __init__(self, dataset_name, samples, root_dir="data", transform=None):
         self.dataset_name = dataset_name
         self.root_dir = os.path.join(root_dir, "vtab-1k", dataset_name)
@@ -84,7 +117,10 @@ class VTABDataset(Dataset):
     def __len__(self):
         return len(self.samples)
 
-    def __getitem__(self, idx):
+    def __getitem__(self, idx: int):
+        """
+        Load an item into memory and apply transformations when objects get accessed.
+        """
         img_name, label = self.samples[idx]
         img_path = os.path.join(self.root_dir, img_name)
         image = Image.open(img_path).convert("RGB")
