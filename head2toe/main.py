@@ -1,20 +1,16 @@
 from head2toe.configs.config_utils import get_dataset_config
-from head2toe.configs.models.resnet_linear import RESNET50LINEARCONFIG
-from head2toe.configs.models.vitB16_linear import VIT16BLINEARCONFIG
+from head2toe.configs.models.resnet_linear import RESNET50CONFIG
+from head2toe.configs.models.vitB16_linear import VIT16BCONFIG
 
 from head2toe.models.finetune import Finetune
 from head2toe.models.finetune_fs import FinetuneFS
 from head2toe.input_pipeline import input_pipeline
-from torchmetrics import Accuracy
-import torch
 import argparse
 import sys
 from torch.utils.tensorboard.writer import SummaryWriter
 
 
-device = "cuda" if torch.cuda.is_available() else "cpu"
-
-allowed_datasets = [
+ALLOWED_DATASETS = [
     "cifar",
     "svhn",
     "caltech101",
@@ -46,7 +42,7 @@ def parse_args(args):
         "--dataset",
         type=str,
         required=True,
-        choices=allowed_datasets,
+        choices=ALLOWED_DATASETS,
         help="Dataset name",
     )
     parser.add_argument(
@@ -71,11 +67,14 @@ if __name__ == "__main__":
     args = parse_args(sys.argv)
 
     if args.backbone == "resnet50":
-        model_config = RESNET50LINEARCONFIG
+        model_config = RESNET50CONFIG
     else:
-        model_config = VIT16BLINEARCONFIG
+        model_config = VIT16BCONFIG
 
     data_config = get_dataset_config(args.dataset, args.backbone)
+
+    log_fn = f"{args.dataset}_{args.backbone}_{args.model.lower()}"
+    writer = SummaryWriter("runs/" + log_fn)
 
     if args.model == "Finetune":
         model = Finetune(model_config, data_config)
@@ -87,18 +86,13 @@ if __name__ == "__main__":
         transform=model.preprocess,
     )
 
-    log_fn = f"{args.dataset}_{args.backbone}_{model.__class__.__qualname__.lower()}"
-    writer = SummaryWriter("runs/" + log_fn)
-
     model.finetune_optimize(
         support_dataloader=train_dataloader,
         query_dataloader=test_dataloader,
-        writer=writer,
     )
-    accuracy_fn = Accuracy("multiclass", num_classes=data_config.output_size).to(device)
 
     print("Running final eval...")
-    avg_loss, avg_acc = model.eval_model(test_dataloader, accuracy_fn=accuracy_fn)
+    avg_loss, avg_acc = model.eval_model(test_dataloader)
     print(f"Loss on test: {avg_loss:.2f} Acc on test: {avg_acc:.2f}")
     with open("results.txt", "a") as f:
         f.write(log_fn + "\n")

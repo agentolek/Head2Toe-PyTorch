@@ -23,8 +23,10 @@ class FinetuneFS(Finetune):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         self.model(x)
-        if not self.fs_head:
-            raise RuntimeError("FinetuneFS model must first be trained!")
+        if self.fs_head is None:
+            raise RuntimeError(
+                "You must first use finetune_optimize() in FinetuneFS model!"
+            )
         return self.fs_head(self.feature_vec)
 
     def _calc_group_lrp(self, coef: float, r: int, p: int):
@@ -71,9 +73,11 @@ class FinetuneFS(Finetune):
             p=learning_config.group_lrp_regularizer_p,
         )
 
+        # TODO: this currently takes self._train_dataloader in a really ugly way
         self._train_loop(
             optimizer=optimizer,
             regularization_fn=regularization_fn,
+            train_dataloader=self._train_dataloader,
             accuracy_fn=accuracy_fn,
             scheduler=scheduler,
             training_name="feature_select",
@@ -257,13 +261,13 @@ class FinetuneFS(Finetune):
         hook2D, hook3D, hook4D = self._setup_add_to_vec_methods(target_size=target_size)
 
         # The layers added are taken from Appendix C of the paper
-        if self.backbone_name == "resnet50":
+        if self._backbone_config.name == "resnet50":
             self._create_feature_vec_resnet50(hook2D, hook4D)
-        elif self.backbone_name == "vitB16":
+        elif self._backbone_config.name == "vitB16":
             self._create_feature_vec_vitB16(hook2D, hook3D, hook4D)
         else:
             raise NotImplementedError(
-                f"Backbone named {self.backbone_name} isn't available!"
+                f"Backbone named {self._backbone_config.name} isn't available!"
             )
         self.fs_head = nn.LazyLinear(
             out_features=self._dataset_config.output_size, device=self.device

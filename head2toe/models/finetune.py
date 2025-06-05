@@ -5,8 +5,7 @@ from ml_collections import ConfigDict
 from torchmetrics.classification import MulticlassAccuracy
 from tqdm.auto import tqdm
 import functools
-from typing import Callable, TextIO
-import datetime
+from typing import Callable
 from torch.utils.tensorboard.writer import SummaryWriter
 
 # we're going to be doing ONE model for ONE backbone, only storing (???) multiple classifier heads.
@@ -15,18 +14,51 @@ VALID_OUTPUT_HEAD_TYPES = {"nohidden", "frozen", "trainable"}
 
 class Finetune(nn.Module):
     """
-    A basic implementation of finetune.
-    Trains a linear classifier on top of the given features.
+    Implementation of a transfer learning model on a given dataset.
+
+    This class is capable of creating a fully finetuned model as well as one created
+    by simply replacing its linear classifier head, on a given dataset.
+    To train, use finetune_optimize method.
+    To evaluate, use model_eval method.
+
+    Attributes:
+        _model_config (ConfigDict): Configuration for model itself, including backbone.
+        _backbone_config (ConfigDict): Configuration for model's backbone. Separated from
+            model_config for ease of use.
+        _dataset_config (ConfigDict): Configuration settings for dataset this model will be
+            used on.
+        device (str): Device which model is being used on, such as "cuda" or "cpu."
+        model (nn.Module): Contains the model's backbone and new linear head.
+        preprocess (Callable): Transform to use on data being put into the model.
+        writer (SummaryWriter): Tensorboard writer used to log data from experiments.
+            If no writer is given, logs will not be created.
     """
 
     def __init__(
-        self, config: ConfigDict, dataset_config: ConfigDict, *args, **kwargs
+        self,
+        model_config: ConfigDict,
+        dataset_config: ConfigDict,
+        writer: SummaryWriter | None = None,
+        *args,
+        **kwargs,
     ) -> None:
+        """
+        Initializes Finetune with the given parameters.
+
+        Args:
+            model_config (ConfigDict): This is the config for the model.
+                Contains information regarding backbone, device, input_size.
+            dataset_config (ConfigDict): Contains all the information regarding i.e.
+                training hyperparameters
+            writer (SummaryWriter, optional): If given, this writer will be used to create
+                logs from experiments ran using this model. If None, no logs will be created.
+        """
         super().__init__(*args, **kwargs)
-        self._backbone_config: ConfigDict = config.backbone
-        self._model_config: ConfigDict = config
+        self._backbone_config: ConfigDict = model_config.backbone
+        self._model_config: ConfigDict = model_config
         self._dataset_config: ConfigDict = dataset_config
-        self._GPU_setup(config)
+        self.writer: SummaryWriter | None = writer
+        self._GPU_setup(model_config)
         self._load_backbone()
 
     def _GPU_setup(self, config: ConfigDict) -> None:
@@ -39,31 +71,34 @@ class Finetune(nn.Module):
         return self.model(x)
 
     def _load_backbone(self) -> None:
-        name: str = self._backbone_config.name
+        """
+        Configures the model's pretrained backbone based on the supplied configs.
+        Currently allows for two different backbones - resnet50 and vitB16.
+        """
 
-        if name == "resnet50":
+        if self._backbone_config.name == "resnet50":
             weights = torchvision.models.ResNet50_Weights.DEFAULT
             model = torchvision.models.resnet50(weights=weights).to(self.device)
-        elif name == "vitB16":
+        elif self._backbone_config.name == "vitB16":
             weights = torchvision.models.ViT_B_16_Weights.DEFAULT
             model = torchvision.models.vit_b_16(weights=weights).to(self.device)
         else:
-            raise NotImplementedError(f"Backbone name: {name} is not recognized!")
+            raise NotImplementedError(
+                f"Backbone name: {self._backbone_config.name} is not recognized!"
+            )
 
         if self._backbone_config.frozen:
-            for param in model.parameters():
-                param.requires_grad = False
+            model.requires_grad_(False)
 
         self.preprocess = weights.transforms()
         self.model: nn.Module = model
-        self.backbone_name = name
 
     def _create_head_layers(
         self,
         layer_type: str,
         in_feature_size: int,
         output_size: int,
-        hidden_layer_size: int = None,
+        hidden_layer_size: int | None = None,
         *args,
         **kwargs,
     ) -> nn.Sequential:
@@ -93,16 +128,11 @@ class Finetune(nn.Module):
                     device=self.device,
                 ).requires_grad_(),
             )
-        # TODO: might need a .to(device)
         return head
 
     def _setup_head(self) -> None:
         """
         Replaces the model's existing head with a new linear classifier.
-
-        Changes the model's head inplace in order to suit the dataset being processed.
-        Also takes into consideration the output_head_type/output_head_zeroinit args.
-
         """
         extra_layer_info = self._dataset_config.output_head_type.split("_")
         if extra_layer_info[0] not in VALID_OUTPUT_HEAD_TYPES:
@@ -110,9 +140,9 @@ class Finetune(nn.Module):
                 f"Output head type {extra_layer_info[0]} is not allowed!"
             )
 
-        if self.backbone_name == "resnet50":
+        if self._backbone_config.name == "resnet50":
             in_feature_size = 2048
-        elif self.backbone_name == "vitB16":
+        elif self._backbone_config.name == "vitB16":
             in_feature_size = 768
 
         head = self._create_head_layers(
@@ -197,9 +227,6 @@ class Finetune(nn.Module):
         """
         Evaluate a model on a given dataset.
 
-        Assumes that you either pass it a custom accuracy function or that
-        self.finetune_optimize() was run beforehand.
-
         Args:
             dataloader (torch.utils.data.Dataloader): Dataloader containing the test dataset.
             accuracy_fn (Callable, optional): You can supply your own custom accuracy function. If not given,
@@ -215,14 +242,9 @@ class Finetune(nn.Module):
         running_acc = 0
 
         if not accuracy_fn:
-            try:
-                accuracy_fn = MulticlassAccuracy(
-                    num_classes=self._dataset_config.output_size
-                ).to(self.device)
-            except KeyError:
-                raise ValueError(
-                    "Pass a custom accuracy_fn or run finetune_optimize beforehand!"
-                )
+            accuracy_fn = MulticlassAccuracy(
+                num_classes=self._dataset_config.output_size
+            ).to(self.device)
 
         with torch.inference_mode():
             for X, y in dataloader:
@@ -241,11 +263,32 @@ class Finetune(nn.Module):
         avg_acc = running_acc / len(dataloader.dataset)
         return (avg_loss, avg_acc)
 
+    def _log_data(
+        self,
+        step: int,
+        loss: float,
+        acc: float,
+        test_dataloader: torch.utils.data.DataLoader | None = None,
+        training_name: str = "training",
+        test_name: str = "test",
+    ) -> None:
+        """
+        If a SummaryWriter was given to model, use it to log data from experiments.
+        """
+        if self.writer is not None:
+            self.writer.add_scalar(f"{training_name} loss", loss, step)
+            self.writer.add_scalar(f"{training_name} accuracy", acc, step)
+            if test_dataloader is not None:
+                loss, acc = self.eval_model(test_dataloader)
+                self.writer.add_scalar(f"{test_name} accuracy", acc, step)
+                self.writer.add_scalar(f"{test_name} loss", loss, step)
+
     def _train_loop(
         self,
         optimizer: torch.optim.Optimizer,
         accuracy_fn: Callable,
         regularization_fn: Callable,
+        train_dataloader: torch.utils.data.DataLoader,
         test_dataloader: torch.utils.data.DataLoader | None = None,
         scheduler: torch.optim.lr_scheduler.LRScheduler | None = None,
         training_name: str = "training",
@@ -263,7 +306,7 @@ class Finetune(nn.Module):
             running_loss, running_acc = 0, 0
             self.train()
             data_samples = 0
-            for _, data in enumerate(self.support_dataloader):
+            for _, data in enumerate(train_dataloader):
                 loss, acc = self._train_step(
                     data=data,
                     optimizer=optimizer,
@@ -278,14 +321,15 @@ class Finetune(nn.Module):
                 pbar.update(1)
 
                 if step_count % learning_config.log_freq == 0:
-                    loss = running_loss / data_samples
-                    acc = running_acc / data_samples
-                    self.writer.add_scalar(f"{training_name} loss", loss, step_count)
-                    self.writer.add_scalar(f"{training_name} accuracy", acc, step_count)
-                    if test_dataloader is not None:
-                        loss, acc = self.eval_model(test_dataloader)
-                        self.writer.add_scalar(f"{test_name} accuracy", acc, step_count)
-                        self.writer.add_scalar(f"{test_name} loss", loss, step_count)
+                    self._log_data(
+                        step_count,
+                        running_loss / data_samples,
+                        running_acc / data_samples,
+                        test_dataloader=test_dataloader,
+                        training_name=training_name,
+                        test_name=test_name,
+                    )
+
                 if step_count >= learning_config.model_params.training_steps:
                     break
             if scheduler is not None:
@@ -301,7 +345,6 @@ class Finetune(nn.Module):
     def finetune_optimize(
         self,
         support_dataloader: torch.utils.data.DataLoader,
-        writer: SummaryWriter,
         query_dataloader: torch.utils.data.DataLoader | None = None,
     ) -> None:
         """
@@ -313,13 +356,11 @@ class Finetune(nn.Module):
 
         Args:
             support_dataloader (torch.utils.data.DataLoader): Dataloader containing training data.
-            writer (SummaryWriter): Tensorboard writer used to log experiment data.
             query_dataloader (torch.utils.data.DataLoader, optional): Dataloader containing testing data.
                 If given, evaluation on test data will be run every log_freq steps.
         """
 
-        self.support_dataloader = support_dataloader
-        self.writer = writer
+        self._train_dataloader = support_dataloader
 
         self._setup_head()
         learning_config = self._dataset_config.learning_params
@@ -348,6 +389,7 @@ class Finetune(nn.Module):
 
         self._train_loop(
             optimizer=optimizer,
+            train_dataloader=support_dataloader,
             test_dataloader=query_dataloader,
             regularization_fn=regularization_fn,
             accuracy_fn=accuracy_fn,
