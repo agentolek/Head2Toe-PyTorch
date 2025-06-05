@@ -17,7 +17,7 @@ def get_dataset_config(dataset_name: str, backbone: str) -> ConfigDict:
         NotImplementedError if there is no config for given dataset or backbone.
     """
     try:
-        data_module = import_module(f"head2toe.configs_eval.datasets.{dataset_name}")
+        data_module = import_module(f"head2toe.configs.datasets.{dataset_name}")
         config = getattr(data_module, "CONFIG")
         data_config = getattr(data_module, backbone)
     except AttributeError:

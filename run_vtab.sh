@@ -32,6 +32,8 @@ backbones=(
     "vitB16"
 )
 
+source .venv/bin/activate
+
 # Loop through parameter sets
 for dataset in "${datasets[@]}"; do
     for model in "${models[@]}"; do
