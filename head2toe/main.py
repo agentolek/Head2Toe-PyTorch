@@ -75,12 +75,12 @@ if __name__ == "__main__":
     else:
         model_config = VIT16BLINEARCONFIG
 
-    if args.model == "Finetune":
-        model = Finetune(model_config)
-    else:
-        model = FinetuneFS(model_config)
-
     data_config = get_dataset_config(args.dataset, args.backbone)
+
+    if args.model == "Finetune":
+        model = Finetune(model_config, data_config)
+    else:
+        model = FinetuneFS(model_config, data_config)
 
     train_dataloader, test_dataloader = input_pipeline(
         data_config=data_config,
@@ -91,7 +91,6 @@ if __name__ == "__main__":
     writer = SummaryWriter("runs/" + log_fn)
 
     model.finetune_optimize(
-        dataset_config=data_config,
         support_dataloader=train_dataloader,
         query_dataloader=test_dataloader,
         writer=writer,

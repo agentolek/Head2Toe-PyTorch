@@ -11,8 +11,10 @@ import functools
 
 
 class FinetuneFS(Finetune):
-    def __init__(self, config: ConfigDict, *args, **kwargs) -> None:
-        super().__init__(config, *args, **kwargs)
+    def __init__(
+        self, config: ConfigDict, dataset_config: ConfigDict, *args, **kwargs
+    ) -> None:
+        super().__init__(config, dataset_config, *args, **kwargs)
         self.feature_vec = torch.empty(size=(0,), device=self.device)
         self.fs_head: nn.Module = None
         self.setup_done = False
@@ -43,11 +45,10 @@ class FinetuneFS(Finetune):
         else:
             inner = x.norm(p=r, dim=axis)
             penalty = inner.norm(p=p)
-        self.writer.add_scalar("group LRP value", coef * penalty)
         return coef * penalty
 
     def _train_feature_selection(self) -> None:
-        learning_config = self.dataset_config.learning_params
+        learning_config = self._dataset_config.learning_params
 
         optimizer = self._setup_optimizer(
             optim_name="sgd", lr=learning_config.model_params.learning_rate
@@ -60,7 +61,7 @@ class FinetuneFS(Finetune):
             scheduler = None
 
         accuracy_fn = Accuracy(
-            "multiclass", num_classes=self.dataset_config.output_size
+            "multiclass", num_classes=self._dataset_config.output_size
         ).to(self.device)
 
         regularization_fn = functools.partial(
@@ -100,7 +101,7 @@ class FinetuneFS(Finetune):
         self.fs_head = (
             nn.Linear(
                 in_features=in_feature_size,
-                out_features=self.dataset_config.output_size,
+                out_features=self._dataset_config.output_size,
             )
             .to(self.device)
             .requires_grad_(True)
@@ -265,14 +266,14 @@ class FinetuneFS(Finetune):
                 f"Backbone named {self.backbone_name} isn't available!"
             )
         self.fs_head = nn.LazyLinear(
-            out_features=self.dataset_config.output_size, device=self.device
+            out_features=self._dataset_config.output_size, device=self.device
         )
         self.fs_head.register_forward_hook(_clear_feature_vec)
         # run dummy load for Lazy layer
         self.forward(
             torch.randn(
                 size=(
-                    self.dataset_config.learning_params.train_batch_size,
+                    self._dataset_config.learning_params.train_batch_size,
                     3,
                     self._model_config.input_size,
                     self._model_config.input_size,
@@ -282,8 +283,8 @@ class FinetuneFS(Finetune):
         )
         self.setup_done = True
 
-    def _setup_head(self, dataset_config: ConfigDict) -> None:
-        learning_config = dataset_config.learning_params.model_params
+    def _setup_head(self) -> None:
+        learning_config = self._dataset_config.learning_params.model_params
 
         # WORKS
         self._create_head_all_weights(learning_config.target_size)

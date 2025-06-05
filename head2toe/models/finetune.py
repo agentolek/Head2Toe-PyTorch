@@ -2,7 +2,7 @@ import torch
 from torch import nn
 import torchvision
 from ml_collections import ConfigDict
-from torchmetrics import Accuracy
+from torchmetrics.classification import MulticlassAccuracy
 from tqdm.auto import tqdm
 import functools
 from typing import Callable, TextIO
@@ -19,15 +19,20 @@ class Finetune(nn.Module):
     Trains a linear classifier on top of the given features.
     """
 
-    def __init__(self, config: ConfigDict, *args, **kwargs) -> None:
+    def __init__(
+        self, config: ConfigDict, dataset_config: ConfigDict, *args, **kwargs
+    ) -> None:
         super().__init__(*args, **kwargs)
         self._backbone_config: ConfigDict = config.backbone
         self._model_config: ConfigDict = config
+        self._dataset_config: ConfigDict = dataset_config
         self._GPU_setup(config)
         self._load_backbone()
 
     def _GPU_setup(self, config: ConfigDict) -> None:
-        # TODO: add legitimate code here to support multi-GPU processing
+        """
+        Sets up model to cooperate with a GPU, if one is available.
+        """
         self.device: str = config.device
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
@@ -91,14 +96,15 @@ class Finetune(nn.Module):
         # TODO: might need a .to(device)
         return head
 
-    def _setup_head(self, dataset_config: ConfigDict) -> None:
+    def _setup_head(self) -> None:
         """
+        Replaces the model's existing head with a new linear classifier.
+
         Changes the model's head inplace in order to suit the dataset being processed.
         Also takes into consideration the output_head_type/output_head_zeroinit args.
 
-        TODO: this will throw out random errors if given a string with no hidden size when it's needed
         """
-        extra_layer_info = dataset_config.output_head_type.split("_")
+        extra_layer_info = self._dataset_config.output_head_type.split("_")
         if extra_layer_info[0] not in VALID_OUTPUT_HEAD_TYPES:
             raise NotImplementedError(
                 f"Output head type {extra_layer_info[0]} is not allowed!"
@@ -112,13 +118,13 @@ class Finetune(nn.Module):
         head = self._create_head_layers(
             layer_type=extra_layer_info[0],
             in_feature_size=in_feature_size,
-            output_size=dataset_config.output_size,
+            output_size=self._dataset_config.output_size,
             hidden_layer_size=(
                 extra_layer_info[1] if len(extra_layer_info) >= 2 else None
             ),
         )
 
-        if dataset_config.output_head_zeroinit:
+        if self._dataset_config.output_head_zeroinit:
             # not sure if this makes sense, but this is how the og authors did it
             torch.nn.init.zeros_(head[0].weights)
 
@@ -128,6 +134,9 @@ class Finetune(nn.Module):
             self.model.heads = head
 
     def _setup_optimizer(self, optim_name: str, lr: float) -> torch.optim.Optimizer:
+        """
+        Creates and returns an Optimizer object based on the args given to the method.
+        """
         if optim_name == "adam":
             optimizer = torch.optim.Adam(self.parameters(), lr=lr)
         elif optim_name == "sgd":
@@ -160,6 +169,9 @@ class Finetune(nn.Module):
         regularization_fn: Callable,
         loss_fn=torch.nn.CrossEntropyLoss(),
     ) -> tuple[float, float]:
+        """
+        Take a single batch and do a backwards pass through it.
+        """
         X, y = data
         X = X.to(self.device)
         y = y.to(self.device)
@@ -179,16 +191,38 @@ class Finetune(nn.Module):
     def eval_model(
         self,
         dataloader: torch.utils.data.DataLoader,
-        accuracy_fn=None,
-        loss_fn=torch.nn.CrossEntropyLoss(),
+        accuracy_fn: Callable | None = None,
+        loss_fn: Callable = torch.nn.CrossEntropyLoss(),
     ) -> tuple[float, float]:
+        """
+        Evaluate a model on a given dataset.
+
+        Assumes that you either pass it a custom accuracy function or that
+        self.finetune_optimize() was run beforehand.
+
+        Args:
+            dataloader (torch.utils.data.Dataloader): Dataloader containing the test dataset.
+            accuracy_fn (Callable, optional): You can supply your own custom accuracy function. If not given,
+                defaults to MulticlassAccuracy from torchmetrics.
+            loss_fn (Callable, optional): You can pass a custom loss to be used for eval. If not given,
+                defaults to torch.nn.CrossEntropyLoss().
+
+        Returns:
+            tuple[float, float]: Average loss and average accuracy over the entire dataloader.
+        """
         self.eval()
         running_loss = 0
         running_acc = 0
+
         if not accuracy_fn:
-            accuracy_fn = Accuracy(
-                "multiclass", num_classes=self.dataset_config.output_size
-            ).to(self.device)
+            try:
+                accuracy_fn = MulticlassAccuracy(
+                    num_classes=self._dataset_config.output_size
+                ).to(self.device)
+            except KeyError:
+                raise ValueError(
+                    "Pass a custom accuracy_fn or run finetune_optimize beforehand!"
+                )
 
         with torch.inference_mode():
             for X, y in dataloader:
@@ -207,14 +241,6 @@ class Finetune(nn.Module):
         avg_acc = running_acc / len(dataloader.dataset)
         return (avg_loss, avg_acc)
 
-    def _log_results(
-        self, steps: int, loss: float, acc: float, logfile: TextIO | None
-    ) -> None:
-        if logfile is not None:
-            logfile.write(
-                f"{datetime.datetime.now().strftime('%Y-%m-%d_%H-%M-%S')} Step:{steps} Loss:{loss:.6f} Accuracy: {acc:.6f}\n"
-            )
-
     def _train_loop(
         self,
         optimizer: torch.optim.Optimizer,
@@ -225,9 +251,12 @@ class Finetune(nn.Module):
         training_name: str = "training",
         test_name: str = "test",
     ) -> None:
+        """
+        Method called by the model in order to run the train loop.
+        """
         step_count = 0
         self.to(self.device)  # This might not be necessary, but is here just in case
-        learning_config = self.dataset_config.learning_params
+        learning_config = self._dataset_config.learning_params
 
         pbar = tqdm(total=learning_config.model_params.training_steps)
         while step_count < learning_config.model_params.training_steps:
@@ -272,20 +301,28 @@ class Finetune(nn.Module):
     def finetune_optimize(
         self,
         support_dataloader: torch.utils.data.DataLoader,
-        dataset_config: ConfigDict,
-        query_dataloader: torch.utils.data.DataLoader,
         writer: SummaryWriter,
+        query_dataloader: torch.utils.data.DataLoader | None = None,
     ) -> None:
         """
-        Method to tune model by retraining its linear classifier head.
+        Train the model on a given dataset.
+
+        This method creates a new classifier head on top of a pretrained backbone,
+        sets up necessary elements based on the config, then proceeds to pass them on
+        to the training loop.
+
+        Args:
+            support_dataloader (torch.utils.data.DataLoader): Dataloader containing training data.
+            writer (SummaryWriter): Tensorboard writer used to log experiment data.
+            query_dataloader (torch.utils.data.DataLoader, optional): Dataloader containing testing data.
+                If given, evaluation on test data will be run every log_freq steps.
         """
 
         self.support_dataloader = support_dataloader
-        self.dataset_config = dataset_config
         self.writer = writer
 
-        self._setup_head(dataset_config)
-        learning_config = dataset_config.learning_params
+        self._setup_head()
+        learning_config = self._dataset_config.learning_params
 
         optimizer = self._setup_optimizer(
             optim_name=learning_config.optimizer,
@@ -298,9 +335,9 @@ class Finetune(nn.Module):
         else:
             scheduler = None
 
-        accuracy_fn = Accuracy("multiclass", num_classes=dataset_config.output_size).to(
-            self.device
-        )
+        accuracy_fn = MulticlassAccuracy(
+            num_classes=self._dataset_config.output_size
+        ).to(self.device)
         regularization_fn = functools.partial(
             self._calc_regularization,
             l1_lambda=learning_config.model_params.l1_regularizer,
