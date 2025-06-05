@@ -17,11 +17,10 @@ nav:
   - Home: index.md
   - API Reference:
       - Configs:
-          - Datasets: docs/configs/datasets.md
-          - Models: docs/configs/models.md
+          - Datasets: configs/datasets.md
+          - Models: configs/models.md
       - Models:
-          - Finetune: docs/models/finetune.md
-          - Finetune: docs/models/finetune_fs.md
-          - Debug Utils: docs/models/debug_utils.md
-      - Input Pipeline: docs/input_pipeline.md
-      - Main Script: docs/main.md
+          - Finetune: models/finetune.md
+          - Finetune FS: models/finetune_fs.md
+      - Input Pipeline: input_pipeline.md
+      - Main Script: main.md
