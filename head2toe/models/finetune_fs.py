@@ -166,7 +166,6 @@ class FinetuneFS(Finetune):
             elif isinstance(module, nn.Conv2d):
                 calls += 1
                 module.register_forward_hook(hook4D)
-        print(f"Layers added: {calls}")
 
     def _setup_add_to_vec_methods(self, target_size: int) -> tuple[Callable]:
         """
