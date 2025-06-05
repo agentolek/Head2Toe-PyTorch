@@ -8,7 +8,6 @@ import functools
 from typing import Callable
 from torch.utils.tensorboard.writer import SummaryWriter
 
-# we're going to be doing ONE model for ONE backbone, only storing (???) multiple classifier heads.
 VALID_OUTPUT_HEAD_TYPES = {"nohidden", "frozen", "trainable"}
 
 
