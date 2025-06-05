@@ -1,14 +1,28 @@
 from importlib import import_module
+from ml_collections import ConfigDict
 
 
-def get_config(dataset_name, model_name):
+def get_dataset_config(dataset_name: str, backbone: str) -> ConfigDict:
+    """
+    Fetches the config from a dataset and model name.
+
+    Args:
+         dataset_name (str): The name of the dataset.
+         backbone (str): The name of the target model.
+
+    Returns:
+        Correctly crafted ConfigDict for training.
+
+    Raises:
+        NotImplementedError if there is no config for given dataset or backbone.
+    """
     try:
         data_module = import_module(f"head2toe.configs_eval.datasets.{dataset_name}")
         config = getattr(data_module, "CONFIG")
-        data_config = getattr(data_module, model_name)
+        data_config = getattr(data_module, backbone)
     except AttributeError:
         raise NotImplementedError(
-            f"No config for model named '{model_name}' found under ./config_eval/datasets/{dataset_name}.py"
+            f"No config for model named '{backbone}' found under ./config_eval/datasets/{dataset_name}.py"
         )
 
     config.learning_params.update(model_params=data_config)

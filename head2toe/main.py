@@ -1,4 +1,4 @@
-from head2toe.configs.config_utils import get_config
+from head2toe.configs.config_utils import get_dataset_config
 from head2toe.configs.models.resnet_linear import RESNET50LINEARCONFIG
 from head2toe.configs.models.vitB16_linear import VIT16BLINEARCONFIG
 
@@ -80,7 +80,7 @@ if __name__ == "__main__":
     else:
         model = FinetuneFS(model_config)
 
-    data_config = get_config(args.dataset, args.backbone)
+    data_config = get_dataset_config(args.dataset, args.backbone)
 
     train_dataloader, test_dataloader = input_pipeline(
         data_config=data_config,
