@@ -36,7 +36,7 @@ resnet50 = ConfigDict(
 )
 
 
-sNORB_Elev_vitB16 = ConfigDict(
+vitB16 = ConfigDict(
     {
         "target_size": 15360,
         "keep_fraction": 0.020,
