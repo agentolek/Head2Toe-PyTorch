@@ -1,14 +1,9 @@
 # ZPRP_25L - Design Proposal
-<i>Alekander Nowak, Marta Piraszewska, Albert Torzewski</i>
+<i>Alekander Nowak, Albert Torzewski</i>
 
 ### Jak uruchomić środowisko?
 
-Projekt został stworzony za pomocą narzędzia `uv`. Aby uruchomić środowisko, przejdź do folderu zawierającego projekt, po czym wykonaj następujące komendy:
-
-- `uv venv`
-- `source .venv/bin/activate` - na Linuxie/WSL, na Windowsie `source .venv/bin/activate.bat`
-- `uv pip install -r pyproject.toml`
-
+Projekt został stworzony za pomocą narzędzia `uv`. Aby uruchomić środowisko, przejdź do folderu zawierającego projekt, po czym uruchom skrypt `./setup.sh`.
 
 ### Temat projektu:
 <b>Zreprodukowanie eksperymentów head2toe</b>
@@ -30,21 +25,21 @@ Te nowe wersje modeli będą później testowane na podstawie zestawu benchmark�
 ### Stack technologiczny
 Celem projektu jest odtworzenie badania ze wskazanego artykułu podmieniając bibliotekę tensorflow na pytorch.
 
-Zgodnie z tym będziemy się wzorować plikiem requirements.txt z oryginalnego kodu źródłowego.
+Główne biblioteki wykorzystane w projekcie:
 
 | Biblioteka    | Przeznaczenie |
 | -------- | ------- |
-| absl-py  | Kolekcja Pythonowych narzędzi do tworzenia aplikacji - w tym loggowanie oraz przeprowadzanie testów   |
+| TensorBoard  | Używana do tworzenia logów z eksperymentów |
+| torchmetrics | Gotowe implementacje metryk zgodnych z implementacją modeli w Pytorch.  |
+| torchviz | Wizualizacja grafów zależności autograda, używane do debugowania. |
 | numpy | Biblioteka do wielowymiarowych obliczeń macierzowych     |
 | ml-collections | Biblioteka z użytecznymi kontenerami do ML |
-| sklearn | Biblioteka do zadań ML |
 | pytorch | Główna biblioteka do zadań ML |
-| -e git+https://github.com/google-research/task_adaptation.git#egg=task_adaptation | Visual Task Adaptation Benchmark (VTAB) wykorzystany do eksperymentów i pomiarów w oryginalnym artykule naukowym. |
 
 Poza tym:
-- Generowanie dokumentacji - Sphinx
-- Włączanie projektu - start.sh / setup.py / make
-- Tworzenie projektu - `uv`
+- Generowanie dokumentacji - MkDocs
+- Włączanie projektu - skrypty `.sh`
+- Tworzenie projektu - `uv`, `venv`
 - Linter + fixer - `ruff`
 - Formatter - `black`
 

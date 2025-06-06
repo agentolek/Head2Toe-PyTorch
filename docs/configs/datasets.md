@@ -1,6 +1,6 @@
 # Dataset configuration files
 
-Each data set has it own configuration file for hyperparameter manipulation. 
+Each dataset has it own configuration file for hyperparameter manipulation. 
 Function get_dataset_config was also included to import correct ConfigDict from
 a file and to specific backbone model. 
 

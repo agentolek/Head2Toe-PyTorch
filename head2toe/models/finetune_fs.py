@@ -7,6 +7,7 @@ from torch import Tensor
 import math
 from typing import Callable
 from torchmetrics.classification import MulticlassAccuracy
+from torch.utils.tensorboard.writer import SummaryWriter
 import functools
 
 
@@ -17,7 +18,7 @@ class FinetuneFS(Finetune):
     This class extends the original Finetune class by overriding the _setup_head()
     method in order to create its own custom classifier head.
     This model MUST first be trained using finetune_optimize().
-    To evaluate, use model_eval method.
+    To evaluate, use model_eval() method.
 
     Attributes:
         feature_vec (torch.Tensor): Vector composed of all selected features for new
@@ -32,7 +33,12 @@ class FinetuneFS(Finetune):
     """
 
     def __init__(
-        self, config: ConfigDict, dataset_config: ConfigDict, *args, **kwargs
+        self,
+        config: ConfigDict,
+        dataset_config: ConfigDict,
+        writer: SummaryWriter | None = None,
+        *args,
+        **kwargs,
     ) -> None:
         """
         Initializes FinetuneFS with the given parameters.
@@ -45,7 +51,7 @@ class FinetuneFS(Finetune):
             writer (SummaryWriter, optional): If given, this writer will be used to create
                 logs from experiments ran using this model. If None, no logs will be created.
         """
-        super().__init__(config, dataset_config, *args, **kwargs)
+        super().__init__(config, dataset_config, writer, *args, **kwargs)
         self.feature_vec = torch.empty(size=(0,), device=self.device)
         self.fs_head: nn.Module = None
         self._setup_done = False

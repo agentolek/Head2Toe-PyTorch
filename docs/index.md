@@ -1,17 +1,14 @@
 # Welcome to MkDocs
 
-For full documentation visit [mkdocs.org](https://www.mkdocs.org).
+## Quickstart guide
 
-## Commands
+Setup a virtual environment by running `./setup.sh`.
 
-* `mkdocs new [dir-name]` - Create a new project.
-* `mkdocs serve` - Start the live-reloading docs server.
-* `mkdocs build` - Build the documentation site.
-* `mkdocs -h` - Print help message and exit.
+In order to run all VTAB experiments, run `./run_vtab.sh`. 
 
-## Project layout
+## Module descripritions
 
-    mkdocs.yml    # The configuration file.
-    docs/
-        index.md  # The documentation homepage.
-        ...       # Other markdown pages, images and other files.
+Configs - contains code which simplifies ans streamlines the reading of configuration variables
+from ConfigDict of the proper form.
+
+Models - contains the code which recreates the transfer learning method discussed in the [head2toe paper](!https://arxiv.org/pdf/2201.03529).
